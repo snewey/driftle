@@ -531,6 +531,7 @@ function frame(now) {
   renderer.update(real, sim);
   renderer.draw(sim, ghostPose);
   if (state !== 'menu') updateHud(ghostPose);
+  if (IS_TOUCH) $('touch').classList.toggle('hidden', !(state === 'countdown' || state === 'racing'));
   requestAnimationFrame(frame);
 }
 
@@ -580,6 +581,42 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   for (const k of Object.keys(input)) input[k] = false;
 });
+
+// ---- touch controls (phones and tablets) ------------------------------------
+const IS_TOUCH = window.matchMedia('(pointer: coarse)').matches;
+function setupTouch() {
+  const held = new Map(); // pointerId -> the control it is holding
+  const press = (btn, id) => {
+    audio.unlock();
+    held.set(id, btn);
+    input[btn.dataset.k] = true;
+    btn.classList.add('down');
+  };
+  const release = (id) => {
+    const btn = held.get(id);
+    if (!btn) return;
+    held.delete(id);
+    // another finger may still be holding the same control
+    if (![...held.values()].includes(btn)) {
+      input[btn.dataset.k] = false;
+      btn.classList.remove('down');
+    }
+  };
+  for (const btn of document.querySelectorAll('#touch .tc')) {
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      btn.setPointerCapture(e.pointerId);
+      press(btn, e.pointerId);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, (e) => release(e.pointerId));
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  $('tc-restart').addEventListener('click', () => startRace());
+  $('tc-menu').addEventListener('click', () => toMenu());
+  document.addEventListener('gesturestart', (e) => e.preventDefault()); // no pinch-zoom while racing
+}
+if (IS_TOUCH) setupTouch();
+
 
 function setMuteUi(m) {
   $('sound-chip').textContent = m ? 'SOUND OFF' : 'SOUND ON';

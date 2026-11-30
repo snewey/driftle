@@ -281,3 +281,34 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 .name-row input { flex:1; }
 #name-msg { min-height:14px; margin-top:4px; }
 #name-msg.warn { color:#ff8a8a; }
+
+/* ---- on-screen controls for phones and tablets ---- */
+#touch { position: fixed; inset: 0; z-index: 12; pointer-events: none; touch-action: none; -webkit-touch-callout: none; }
+#touch button { pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.tc-top { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 150px); right: 16px; display: flex; gap: 8px; }
+.tc-left { position: absolute; left: calc(env(safe-area-inset-left, 0px) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); display: flex; gap: 12px; }
+.tc-right { position: absolute; right: calc(env(safe-area-inset-right, 0px) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); display: flex; gap: 12px; align-items: flex-end; }
+.tc-stack { display: flex; flex-direction: column; gap: 12px; }
+.tc { width: 96px; height: 96px; border-radius: 22px; border: 2px solid rgba(255,255,255,.35); background: rgba(10,12,20,.55); color: #fff; font: 800 15px/1 inherit; letter-spacing: .08em; backdrop-filter: blur(3px); user-select: none; -webkit-user-select: none; }
+.tc[data-k="left"], .tc[data-k="right"] { font-size: 34px; width: 104px; height: 104px; }
+.tc-gas { width: 112px; height: 168px; background: rgba(255,61,113,.55); border-color: rgba(255,255,255,.6); font-size: 18px; }
+.tc-brake, .tc-drift { height: 78px; width: 96px; font-size: 13px; }
+.tc.down { background: rgba(255,210,59,.85); color: #111; border-color: #fff; transform: scale(.96); }
+@media (max-height: 520px) {
+  .tc { width: 78px; height: 78px; } .tc[data-k="left"], .tc[data-k="right"] { width: 86px; height: 86px; }
+  .tc-gas { width: 92px; height: 130px; } .tc-brake, .tc-drift { height: 60px; width: 78px; }
+  .tc-top { top: 12px; right: 210px; }
+}
+@media (pointer: coarse) {
+  #minimap { left: 20px; top: 112px; bottom: auto; width: 132px; height: 96px; }
+  #sound-chip { bottom: auto; top: 12px; right: 12px; }
+}
+@media (max-width: 480px) and (min-height: 521px) {
+  .tc-left, .tc-right { gap: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
+  .tc-left { left: 10px; } .tc-right { right: 10px; }
+  .tc { width: 72px; height: 72px; font-size: 12px; }
+  .tc[data-k="left"], .tc[data-k="right"] { width: 78px; height: 96px; font-size: 28px; }
+  .tc-gas { width: 84px; height: 152px; font-size: 16px; }
+  .tc-brake, .tc-drift { width: 76px; height: 70px; }
+  .tc-stack { gap: 10px; }
+}

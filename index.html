@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Driftle - the daily drift race</title>
     <meta name="description" content="A new drift track every day. Chase the best time and race your ghost." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏎️</text></svg>" />
@@ -25,6 +25,24 @@
         </div>
         <canvas id="minimap" width="220" height="160"></canvas>
         <div id="banner"></div>
+      </div>
+
+      <div id="touch" class="hidden">
+        <div class="tc-top">
+          <button id="tc-restart" class="chip-inline" type="button">RESTART</button>
+          <button id="tc-menu" class="chip-inline" type="button">MENU</button>
+        </div>
+        <div class="tc-left">
+          <button class="tc" data-k="left" type="button" aria-label="Steer left">&#9664;</button>
+          <button class="tc" data-k="right" type="button" aria-label="Steer right">&#9654;</button>
+        </div>
+        <div class="tc-right">
+          <div class="tc-stack">
+            <button class="tc tc-drift" data-k="handbrake" type="button">DRIFT</button>
+            <button class="tc tc-brake" data-k="brake" type="button">BRAKE</button>
+          </div>
+          <button class="tc tc-gas" data-k="throttle" type="button">GAS</button>
+        </div>
       </div>
 
       <div id="replay" class="hidden">
