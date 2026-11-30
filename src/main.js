@@ -1,4 +1,5 @@
 import './style.css';
+import { inject } from '@vercel/analytics';
 import { dayKeyUTC, msUntilReset, generateTrack } from './track.js';
 import { Sim, DT, PHYS } from './sim.js';
 import { GhostPlayer, packSamples, unpackSamples, packInputs, unpackInputs } from './ghost.js';
@@ -10,6 +11,8 @@ import { onlineAvailable, OnlineBackend, currentUser, onAuthChange, ensureProfil
 import * as online from './online.js';
 import { initGarage, mockGarageApi } from './garage.js';
 import { loadDecal } from './car.js';
+
+inject(); // Vercel Web Analytics: anonymous visitor and page-view counts, no cookies
 import { DEFAULT_LOADOUT, cleanLoadout, itemById } from './catalog.js';
 import { carThumb } from './thumbs.js';
 import { boostTimeline } from './replay.js';
