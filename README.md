@@ -127,3 +127,6 @@ The garage Draw tab no longer has the flat brush, text and star/heart/bolt tools
 - Tools: paint, erase, fill, pick colour, undo, clear all; brush 1, 2x2 or 3x3 squares.
 - Side design is mirrored onto both flanks (so writing reads correctly on each side); the top design covers bonnet, roof and boot.
 - Drawings are still stored as small PNGs in the loadout. Older smooth drawings are scaled onto the grid and look softer.
+
+## Biomes and laps
+From 2026-12-01 each daily track has a biome (forest, neon city, desert canyon, snow, coast, docklands), a size, and 1–3 laps (bigger maps = fewer laps). Days before that are frozen: `tests/biomes.test.js` checks them against `tests/fixtures/past-days.json`. Config lives in `src/biomes.js`; the server accepts 1–3 laps from that date (migration 0010).

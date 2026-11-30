@@ -1,5 +1,6 @@
 import { hashString, mulberry32 } from './rng.js';
 import { generateScenery } from './scenery.js';
+import { dayConfig, lapsForTrack, BIOMES } from './biomes.js';
 
 export const TRACK_WIDTH = 160;
 export const SPACING = 20;
@@ -81,21 +82,31 @@ function wrapAngle(a) {
  * can never cross itself. It is smoothed until every corner is wide enough to drive.
  */
 export function generateTrack(dayKey) {
-  const track = buildTrack(dayKey);
+  const cfg = dayConfig(dayKey);
+  const track = buildTrack(dayKey, cfg.v2 ? cfg : null);
+  // days before the cutover are untouched: forest, 3 laps, original generator
+  track.v2 = cfg.v2;
+  track.biome = cfg.biome;
+  track.size = cfg.size;
+  track.laps = cfg.v2 ? lapsForTrack(track.n) : 3;
   track.scenery = generateScenery(track);
   return track;
 }
 
-function buildTrack(dayKey) {
-  const rng = mulberry32(hashString('driftle:' + dayKey));
+function buildTrack(dayKey, cfg = null) {
+  const rng = mulberry32(hashString((cfg ? 'driftle2:' : 'driftle:') + dayKey));
   const dir = rng() < 0.5 ? 1 : -1;
-  const rx = 1750 + rng() * 300;
-  const ry = 1150 + rng() * 250;
+  const size = cfg ? cfg.size : 1;
+  const rx = (1750 + rng() * 300) * size;
+  const ry = (1150 + rng() * 250) * size;
+  const kmax = cfg ? 7 + Math.round((size - 1) * 3) : 7; // bigger maps get more corners, not just longer straights
   const harmonics = [];
-  for (let k = 2; k <= 7; k++) {
+  for (let k = 2; k <= kmax; k++) {
     harmonics.push({ k, amp: (0.45 / k) * (0.5 + rng()), phase: rng() * Math.PI * 2 });
   }
-  const name = `${ADJECTIVES[Math.floor(rng() * ADJECTIVES.length)]} ${NOUNS[Math.floor(rng() * NOUNS.length)]}`;
+  const adj = cfg && BIOMES[cfg.biome].adjectives ? BIOMES[cfg.biome].adjectives : ADJECTIVES;
+  const nou = cfg && BIOMES[cfg.biome].nouns ? BIOMES[cfg.biome].nouns : NOUNS;
+  const name = `${adj[Math.floor(rng() * adj.length)]} ${nou[Math.floor(rng() * nou.length)]}`;
 
   let best = null;
   for (let scale = 1; scale >= 0.19; scale -= 0.1) {

@@ -14,7 +14,7 @@ import { DEFAULT_LOADOUT, cleanLoadout, itemById } from './catalog.js';
 import { carThumb } from './thumbs.js';
 import { boostTimeline } from './replay.js';
 
-const LAPS = 3;
+
 const $ = (id) => document.getElementById(id);
 
 // ---- setup ---------------------------------------------------------------
@@ -38,7 +38,7 @@ const renderer = new Renderer($('game'), track);
 const miniMap = makeMinimap(track, 220, 160);
 const previewMap = makeMinimap(track, 360, 240);
 
-let sim = new Sim(track, LAPS);
+let sim = new Sim(track, track.laps);
 let ghost = null;
 let pb = null;
 let state = 'menu'; // menu | countdown | racing | finished
@@ -142,7 +142,7 @@ function setupMenu() {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
   });
   $('name-input').value = getSavedName();
-  $('day-label').textContent += ' · ' + renderer.themeName;
+  $('day-label').textContent += ' · ' + renderer.themeName + ' · ' + track.laps + (track.laps === 1 ? ' lap' : ' laps');
   $('home-track').textContent = track.name;
   $('home-day').textContent = $('day-label').textContent;
   const pv = $('preview');
@@ -319,7 +319,7 @@ async function startRace() {
     saveName(cleanName($('name-input').value));
     $('name-input').value = getSavedName();
   } else $('name-input').value = account.name;
-  sim = new Sim(track, LAPS);
+  sim = new Sim(track, track.laps);
   renderer.reset(sim);
   ghost = null;
   boostCount = 0;
@@ -352,7 +352,7 @@ function toMenu() {
   rp = null;
   showMyCar();
   show('replay', false);
-  sim = new Sim(track, LAPS);
+  sim = new Sim(track, track.laps);
   renderer.reset(sim);
   ghost = null;
   show('hud', false);
@@ -375,7 +375,7 @@ function handleEvents() {
       setBanner('CRASH', 700);
     }
     else if (e.type === 'respawn') setBanner('BACK ON TRACK', 1000);
-    else if (e.type === 'lap' && e.lap < LAPS) {
+    else if (e.type === 'lap' && e.lap < track.laps) {
       const prevT = e.lap > 1 ? sim.lapTimes[e.lap - 2] : 0;
       setBanner(`LAP ${e.lap}  ${fmt((e.time - prevT) * 1000)}`, 1800);
       audio.lap();
@@ -456,7 +456,7 @@ function updateHud(ghostPose) {
   const c = sim.car;
   const racing = state === 'racing' || state === 'finished';
   $('hud-time').textContent = fmt(racing ? (sim.finishTime ?? sim.time) * 1000 : 0);
-  $('hud-lap').textContent = `LAP ${Math.min(LAPS, sim.lapsDone + 1)}/${LAPS}`;
+  $('hud-lap').textContent = `LAP ${Math.min(track.laps, sim.lapsDone + 1)}/${track.laps}`;
   $('hud-speed').textContent = String(Math.round(Math.hypot(c.vx, c.vy) * 0.3));
   const fill = $('boost-fill');
   fill.style.width = `${Math.min(1, c.charge / PHYS.maxCharge) * 100}%`;
@@ -626,7 +626,7 @@ async function watchReplay(entry) {
     name: entry.name,
     player,
     inputs,
-    boostFlags: inputs ? boostTimeline(track, LAPS, inputs, g.timeMs) : null,
+    boostFlags: inputs ? boostTimeline(track, track.laps, inputs, g.timeMs) : null,
     t: 0,
     paused: false,
     speed: 1,
@@ -715,7 +715,7 @@ function updateReplay(real) {
   const c = rp.car;
   const speed = Math.hypot(c.vx, c.vy);
   $('hud-time').textContent = fmt(rp.t * 1000);
-  $('hud-lap').textContent = `LAP ${Math.min(LAPS, Math.floor(Math.max(0, rp.prog) / track.n) + 1)}/${LAPS}`;
+  $('hud-lap').textContent = `LAP ${Math.min(track.laps, Math.floor(Math.max(0, rp.prog) / track.n) + 1)}/${track.laps}`;
   $('hud-speed').textContent = String(Math.round(speed * 0.3));
   $('hud-delta').textContent = '';
   $('boost-fill').style.width = '0%';

@@ -4,6 +4,7 @@ import { hashString, mulberry32 } from './rng.js';
 import { PHYS } from './sim.js';
 import { buildCar } from './car.js';
 import { DEFAULT_LOADOUT } from './catalog.js';
+import { BIOME_THEMES, biomeGroundTexture, drawStars, buildBiomeProps, buildWater, Snowfall } from './biome-art.js';
 
 // The sim works in a flat 2D plane (x, y, heading a). Here that maps onto the ground plane:
 //   world x = sim x, world z = sim y, world y = up, car forward = (cos a, 0, sin a).
@@ -227,7 +228,8 @@ function cloudTexture() {
 }
 
 function skyTexture(theme) {
-  const c = makeCanvas(8, 512);
+  const W = theme.stars ? 1024 : 8; // a night sky needs width for its stars
+  const c = makeCanvas(W, 512);
   const g = c.getContext('2d');
   const gr = g.createLinearGradient(0, 0, 0, 512);
   gr.addColorStop(0, theme.skyTop);
@@ -235,7 +237,8 @@ function skyTexture(theme) {
   gr.addColorStop(0.5, theme.horizon);
   gr.addColorStop(1, theme.horizon);
   g.fillStyle = gr;
-  g.fillRect(0, 0, 8, 512);
+  g.fillRect(0, 0, W, 512);
+  if (theme.stars) drawStars(g, W, 512);
   return c;
 }
 
@@ -278,7 +281,11 @@ export class Renderer {
   constructor(canvas, track) {
     this.canvas = canvas;
     this.track = track;
-    this.theme = THEMES[Math.floor(mulberry32(hashString('theme:' + track.dayKey))() * THEMES.length)];
+    // the forest (every day before the cutover, and some after) keeps its five random skies;
+    // the other biomes bring their own look
+    const biomeTheme = track.v2 && track.biome !== 'forest' ? BIOME_THEMES[track.biome] : null;
+    this.biome = biomeTheme ? track.biome : 'forest';
+    this.theme = biomeTheme || THEMES[Math.floor(mulberry32(hashString('theme:' + track.dayKey))() * THEMES.length)];
     this.themeName = this.theme.name;
     this.orbit = false;
     this.orbitT = 0;
@@ -295,7 +302,7 @@ export class Renderer {
     const fogColor = new THREE.Color(this.theme.horizon);
     this.scene = new THREE.Scene();
     this.scene.background = fogColor;
-    this.scene.fog = new THREE.Fog(fogColor, 1400, 7200);
+    this.scene.fog = new THREE.Fog(fogColor, this.theme.fogNear ?? 1400, this.theme.fogFar ?? 7200);
     this.camera = new THREE.PerspectiveCamera(62, 1, 3, 11500);
 
     this.buildSky();
@@ -382,7 +389,7 @@ export class Renderer {
   }
 
   buildGround() {
-    const t = this.tex(grassTexture(this.theme.grass));
+    const t = this.tex(this.biome === 'forest' ? grassTexture(this.theme.grass) : biomeGroundTexture(this.theme));
     t.repeat.set(70, 70);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(28000, 28000), new THREE.MeshLambertMaterial({ map: t }));
     ground.rotation.x = -Math.PI / 2;
@@ -398,12 +405,12 @@ export class Renderer {
 
     const road = new THREE.Mesh(
       ribbon(T, -T.halfWidth, T.halfWidth, ROAD_Y, roadLen),
-      new THREE.MeshLambertMaterial({ map: this.tex(asphaltTexture()) }),
+      new THREE.MeshLambertMaterial({ map: this.tex(asphaltTexture()), ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.3 } : {}) }),
     );
     road.receiveShadow = true;
     this.scene.add(road);
 
-    const kerbMat = new THREE.MeshLambertMaterial({ map: this.tex(kerbTexture()) });
+    const kerbMat = new THREE.MeshLambertMaterial({ map: this.tex(kerbTexture()), ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.25 } : {}) });
     for (const [a, b] of [[T.halfWidth, T.halfWidth + KERB_W], [-T.halfWidth - KERB_W, -T.halfWidth]]) {
       const k = new THREE.Mesh(ribbon(T, a, b, KERB_Y, kerbLen), kerbMat);
       k.receiveShadow = true;
@@ -426,43 +433,50 @@ export class Renderer {
     const th = this.theme;
     const rng = mulberry32(hashString('mountains:' + T.dayKey));
 
-    // trees come from the shared scenery list, which the sim also collides with
-    const pineT = T.scenery.trees.filter((t) => t.kind === 0);
-    const roundT = T.scenery.trees.filter((t) => t.kind === 1);
+    if (this.biome !== 'forest') {
+      // props come from the shared scenery list, which the sim also collides with
+      buildBiomeProps(this, T);
+      if (th.water) buildWater(this, T);
+      this.treeCount = T.scenery.trees.length;
+    } else {
+      // trees come from the shared scenery list, which the sim also collides with
+      const pineT = T.scenery.trees.filter((t) => t.kind === 0);
+      const roundT = T.scenery.trees.filter((t) => t.kind === 1);
 
-    const barkMat = new THREE.MeshLambertMaterial({ map: this.tex(barkTexture()) });
-    const leafMat = new THREE.MeshLambertMaterial({ map: this.tex(foliageTexture()) });
-    const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 9).translate(0, y, 0);
-    const pineFoliage = mergeGeometries([cone(27, 56, 50), cone(22, 50, 74), cone(15, 44, 98)]);
-    const pineTrunk = new THREE.CylinderGeometry(3, 4, 30, 7).translate(0, 15, 0);
-    const roundFoliage = new THREE.IcosahedronGeometry(31, 1).translate(0, 58, 0);
-    const roundTrunk = new THREE.CylinderGeometry(3.5, 4.5, 38, 7).translate(0, 19, 0);
+      const barkMat = new THREE.MeshLambertMaterial({ map: this.tex(barkTexture()) });
+      const leafMat = new THREE.MeshLambertMaterial({ map: this.tex(foliageTexture()) });
+      const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 9).translate(0, y, 0);
+      const pineFoliage = mergeGeometries([cone(27, 56, 50), cone(22, 50, 74), cone(15, 44, 98)]);
+      const pineTrunk = new THREE.CylinderGeometry(3, 4, 30, 7).translate(0, 15, 0);
+      const roundFoliage = new THREE.IcosahedronGeometry(31, 1).translate(0, 58, 0);
+      const roundTrunk = new THREE.CylinderGeometry(3.5, 4.5, 38, 7).translate(0, 19, 0);
 
-    const dummy = new THREE.Object3D();
-    const col = new THREE.Color();
-    const fill = (list, geoLeaf, geoTrunk) => {
-      if (!list.length) return;
-      const leaf = new THREE.InstancedMesh(geoLeaf, leafMat, list.length);
-      const trunk = new THREE.InstancedMesh(geoTrunk, barkMat, list.length);
-      list.forEach((t, i) => {
-        dummy.position.set(t.x, 0, t.z);
-        dummy.rotation.set(0, t.r, 0);
-        dummy.scale.set(t.s, t.s * (0.9 + (i % 5) * 0.05), t.s);
-        dummy.updateMatrix();
-        leaf.setMatrixAt(i, dummy.matrix);
-        trunk.setMatrixAt(i, dummy.matrix);
-        col.set(th.foliage[Math.floor(t.c * th.foliage.length)]).offsetHSL(0, 0, t.l);
-        leaf.setColorAt(i, col);
-      });
-      for (const m of [leaf, trunk]) {
-        m.castShadow = true;
-        m.frustumCulled = false;
-        this.scene.add(m);
-      }
-    };
-    fill(pineT, pineFoliage, pineTrunk);
-    fill(roundT, roundFoliage, roundTrunk);
-    this.treeCount = pineT.length + roundT.length;
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      const fill = (list, geoLeaf, geoTrunk) => {
+        if (!list.length) return;
+        const leaf = new THREE.InstancedMesh(geoLeaf, leafMat, list.length);
+        const trunk = new THREE.InstancedMesh(geoTrunk, barkMat, list.length);
+        list.forEach((t, i) => {
+          dummy.position.set(t.x, 0, t.z);
+          dummy.rotation.set(0, t.r, 0);
+          dummy.scale.set(t.s, t.s * (0.9 + (i % 5) * 0.05), t.s);
+          dummy.updateMatrix();
+          leaf.setMatrixAt(i, dummy.matrix);
+          trunk.setMatrixAt(i, dummy.matrix);
+          col.set(th.foliage[Math.floor(t.c * th.foliage.length)]).offsetHSL(0, 0, t.l);
+          leaf.setColorAt(i, col);
+        });
+        for (const m of [leaf, trunk]) {
+          m.castShadow = true;
+          m.frustumCulled = false;
+          this.scene.add(m);
+        }
+      };
+      fill(pineT, pineFoliage, pineTrunk);
+      fill(roundT, roundFoliage, roundTrunk);
+      this.treeCount = pineT.length + roundT.length;
+    }
 
     // start gantry and grandstand, built in the track's local frame (+x along the road, +z to its right)
     const frame = new THREE.Group();
@@ -503,10 +517,14 @@ export class Renderer {
 
     // distant mountains
     const mm = new THREE.MeshLambertMaterial({ color: new THREE.Color(th.mount), flatShading: true });
+    // old days: exactly as before. New (bigger) maps push the mountains out past the track.
+    let reach = 0;
+    if (T.v2) for (let i = 0; i < T.n; i += 4) reach = Math.max(reach, Math.hypot(T.xs[i] - T.xs[0], T.ys[i] - T.ys[0]));
+    const mh = th.mountH ?? 1;
     for (let i = 0; i < 46; i++) {
       const a = (i / 46) * Math.PI * 2 + rng() * 0.1;
-      const rad = 6300 + rng() * 1500;
-      const h = 500 + rng() * 1300;
+      const rad = 6300 + reach + rng() * 1500;
+      const h = (500 + rng() * 1300) * mh;
       const m = new THREE.Mesh(new THREE.ConeGeometry(500 + rng() * 700, h, 6 + Math.floor(rng() * 3)), mm);
       m.position.set(T.xs[0] + Math.cos(a) * rad, h / 2 - 30, T.ys[0] + Math.sin(a) * rad);
       m.rotation.y = rng() * 6;
@@ -579,6 +597,8 @@ export class Renderer {
       this.smoke.push({ s, life: 0, max: 1, vx: 0, vy: 0, vz: 0, r: 20 });
     }
     this.smokeNext = 0;
+
+    if (this.theme.snow) this.snow = new Snowfall(this.scene);
   }
 
   // ---- per frame ----
@@ -699,6 +719,8 @@ export class Renderer {
       // keep the puff above the road so the ground never slices it off
       if (p.s.position.y < sc * 0.5 + 1) p.s.position.y = sc * 0.5 + 1;
     }
+
+    if (this.snow) this.snow.update(dt, cam);
 
     // ---- wheels roll with the car ----
     const fwdSpeed = c.vx * cos + c.vy * sin;
