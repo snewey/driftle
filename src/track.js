@@ -3,9 +3,19 @@ import { generateScenery } from './scenery.js';
 import { dayConfig, lapsForTrack, BIOMES } from './biomes.js';
 import { hillsFor, buildTerrain } from './terrain.js';
 
-export const TRACK_WIDTH = 160;
+export const TRACK_WIDTH = 160; // the original road width (days before WIDE_CUTOVER)
+export const WIDE_TRACK_WIDTH = 220; // wider road: easier to stay on, far fewer slow-downs on the grass
+export const WIDE_CUTOVER = '2026-12-04';
 export const SPACING = 20;
 const MIN_RADIUS = 165; // tightest corner allowed (px): tight enough to reward drifting, wide enough to stay driveable
+const WIDE_MIN_RADIUS = 195; // a wider road needs slightly wider corners so the inside edge never pinches
+
+// IMPORTANT: days before WIDE_CUTOVER keep the original road width, so past leaderboards, ghosts and replays are unchanged.
+// The preview build (VITE_PREVIEW=1, never the live game) widens every new-style day so it can be tested early.
+const FORCE_WIDE = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PREVIEW === '1';
+export function roadWidthFor(dayKey, v2) {
+  return v2 && (dayKey >= WIDE_CUTOVER || FORCE_WIDE) ? WIDE_TRACK_WIDTH : TRACK_WIDTH;
+}
 
 const ADJECTIVES = [
   'Neon', 'Rusty', 'Midnight', 'Golden', 'Frozen', 'Burning', 'Silent', 'Crimson',
@@ -84,7 +94,7 @@ function wrapAngle(a) {
  */
 export function generateTrack(dayKey) {
   const cfg = dayConfig(dayKey);
-  const track = buildTrack(dayKey, cfg.v2 ? cfg : null);
+  const track = buildTrack(dayKey, cfg.v2 ? cfg : null, roadWidthFor(dayKey, cfg.v2));
   // days before the cutover are untouched: forest, 3 laps, original generator
   track.v2 = cfg.v2;
   track.biome = cfg.biome;
@@ -97,7 +107,8 @@ export function generateTrack(dayKey) {
   return track;
 }
 
-function buildTrack(dayKey, cfg = null) {
+function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH) {
+  const minRadius = roadWidth > TRACK_WIDTH ? WIDE_MIN_RADIUS : MIN_RADIUS;
   const rng = mulberry32(hashString((cfg ? 'driftle2:' : 'driftle:') + dayKey));
   const dir = rng() < 0.5 ? 1 : -1;
   const size = cfg ? cfg.size : 1;
@@ -127,7 +138,7 @@ function buildTrack(dayKey, cfg = null) {
       dy.push(Math.sin(ang) * ry * r);
     }
     best = resample(dx, dy, SPACING);
-    if (minTurnRadius(best.xs, best.ys) >= MIN_RADIUS) break;
+    if (minTurnRadius(best.xs, best.ys) >= minRadius) break;
   }
 
   let { xs, ys } = best;
@@ -170,7 +181,7 @@ function buildTrack(dayKey, cfg = null) {
     if (ys[i] < minY) minY = ys[i];
     if (ys[i] > maxY) maxY = ys[i];
   }
-  const m = TRACK_WIDTH;
+  const m = roadWidth;
   return {
     dayKey,
     name,
@@ -180,8 +191,8 @@ function buildTrack(dayKey, cfg = null) {
     xs,
     ys,
     ang,
-    width: TRACK_WIDTH,
-    halfWidth: TRACK_WIDTH / 2,
+    width: roadWidth,
+    halfWidth: roadWidth / 2,
     startIdx: n - 8, // the grid is 8 points (about 160px) behind the line
     length: n * best.spacing,
     bounds: { minX: minX - m, minY: minY - m, maxX: maxX + m, maxY: maxY + m },
