@@ -196,7 +196,7 @@ export function buildBiomeProps(R, T) {
     if (!props || !props.length) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, props.length);
     props.forEach((p, i) => {
-      dummy.position.set(p.x, 0, p.z);
+      dummy.position.set(p.x, R.hy(p.x, p.z), p.z);
       dummy.rotation.set(0, p.r, 0);
       dummy.scale.set(p.s, p.s * (1 + yJitter * ((i % 5) - 2)), p.s);
       dummy.updateMatrix();

@@ -259,7 +259,8 @@ function ribbon(track, off0, off1, y, texLen) {
     const x = track.xs[k];
     const z = track.ys[k];
     const v = (i * track.spacing) / texLen;
-    pos.set([x + nx * off0, y, z + nz * off0, x + nx * off1, y, z + nz * off1], i * 6);
+    const yy = y + (track.terrain ? track.terrain.elev[k] : 0);
+    pos.set([x + nx * off0, yy, z + nz * off0, x + nx * off1, yy, z + nz * off1], i * 6);
     uv.set([0, v, 1, v], i * 4);
     nor.set([0, 1, 0, 0, 1, 0], i * 6);
     if (i < n) {
@@ -305,6 +306,8 @@ export class Renderer {
     this.scene.fog = new THREE.Fog(fogColor, this.theme.fogNear ?? 1400, this.theme.fogFar ?? 7200);
     this.camera = new THREE.PerspectiveCamera(62, 1, 3, 11500);
 
+    this.terrain = track.terrain || null;
+    this.camBase = 0;
     this.buildSky();
     this.buildLights();
     this.buildGround();
@@ -388,6 +391,47 @@ export class Renderer {
     this.scene.add(sun, sun.target);
   }
 
+  /** Ground height at a world position (0 on flat days). */
+  hy(x, z) {
+    return this.terrain ? this.terrain.heightAt(x, z) : 0;
+  }
+
+  buildTerrainMesh(mat) {
+    const g = this.terrain.grid;
+    const pos = new Float32Array(g.nx * g.nz * 3);
+    const uv = new Float32Array(g.nx * g.nz * 2);
+    for (let iz = 0; iz < g.nz; iz++) {
+      for (let ix = 0; ix < g.nx; ix++) {
+        const i = iz * g.nx + ix;
+        const x = g.x0 + ix * g.cell;
+        const z = g.z0 + iz * g.cell;
+        pos.set([x, g.h[i], z], i * 3);
+        uv.set([(x + 14000) / 28000, (z + 14000) / 28000], i * 2);
+      }
+    }
+    const idx = new Uint32Array((g.nx - 1) * (g.nz - 1) * 6);
+    let q = 0;
+    for (let iz = 0; iz < g.nz - 1; iz++) {
+      for (let ix = 0; ix < g.nx - 1; ix++) {
+        const a = iz * g.nx + ix;
+        const b = a + 1;
+        const c = a + g.nx;
+        const d = c + 1;
+        idx.set([a, c, b, b, c, d], q);
+        q += 6;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+
   buildGround() {
     const t = this.tex(this.biome === 'forest' ? grassTexture(this.theme.grass) : biomeGroundTexture(this.theme));
     t.repeat.set(70, 70);
@@ -396,6 +440,11 @@ export class Renderer {
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.ground = ground;
+    if (this.terrain) {
+      // hilly day: a height-mapped mesh over the track and its surroundings, level with the flat ground at its edge
+      ground.position.y = -0.4;
+      this.scene.add(this.buildTerrainMesh(ground.material));
+    }
   }
 
   buildRoad() {
@@ -422,7 +471,7 @@ export class Renderer {
       new THREE.PlaneGeometry(32, T.width).rotateX(-Math.PI / 2),
       new THREE.MeshLambertMaterial({ map: this.tex(checkerTexture(), { repeat: false }) }),
     );
-    line.position.set(T.xs[0], LINE_Y, T.ys[0]);
+    line.position.set(T.xs[0], LINE_Y + (T.terrain ? T.terrain.elev[0] : 0), T.ys[0]);
     line.rotation.y = -T.ang[0];
     line.receiveShadow = true;
     this.scene.add(line);
@@ -458,7 +507,7 @@ export class Renderer {
         const leaf = new THREE.InstancedMesh(geoLeaf, leafMat, list.length);
         const trunk = new THREE.InstancedMesh(geoTrunk, barkMat, list.length);
         list.forEach((t, i) => {
-          dummy.position.set(t.x, 0, t.z);
+          dummy.position.set(t.x, this.hy(t.x, t.z), t.z);
           dummy.rotation.set(0, t.r, 0);
           dummy.scale.set(t.s, t.s * (0.9 + (i % 5) * 0.05), t.s);
           dummy.updateMatrix();
@@ -480,7 +529,7 @@ export class Renderer {
 
     // start gantry and grandstand, built in the track's local frame (+x along the road, +z to its right)
     const frame = new THREE.Group();
-    frame.position.set(T.xs[0], 0, T.ys[0]);
+    frame.position.set(T.xs[0], this.hy(T.xs[0], T.ys[0]), T.ys[0]);
     frame.rotation.y = -T.ang[0];
     const steel = new THREE.MeshLambertMaterial({ color: 0x2b2f3a });
     const bannerMap = this.tex(bannerTexture(), { repeat: false });
@@ -606,6 +655,7 @@ export class Renderer {
   reset(sim) {
     const c = sim.car;
     this.yaw = c.a;
+    this.camBase = this.hy(c.x, c.y);
     this.spin = 0;
     this.shakeT = 0;
     this.skidHead = 0;
@@ -627,7 +677,9 @@ export class Renderer {
     const pz = (dx / len) * 2.6;
     const o = this.skidHead * 18;
     const p = this.skidPos;
-    const v = [x1 + px, SKID_Y, z1 + pz, x1 - px, SKID_Y, z1 - pz, x2 - px, SKID_Y, z2 - pz, x1 + px, SKID_Y, z1 + pz, x2 - px, SKID_Y, z2 - pz, x2 + px, SKID_Y, z2 + pz];
+    const y1 = SKID_Y + this.hy(x1, z1);
+    const y2 = SKID_Y + this.hy(x2, z2);
+    const v = [x1 + px, y1, z1 + pz, x1 - px, y1, z1 - pz, x2 - px, y2, z2 - pz, x1 + px, y1, z1 + pz, x2 - px, y2, z2 - pz, x2 + px, y2, z2 + pz];
     for (let i = 0; i < 18; i++) p[o + i] = v[i];
     this.skidHead = (this.skidHead + 1) % SKID_MAX;
     if (this.skidCount < SKID_MAX) this.skidCount++;
@@ -642,7 +694,7 @@ export class Renderer {
     p.vx = (Math.random() - 0.5) * 40 - vx * 0.06;
     p.vz = (Math.random() - 0.5) * 40 - vz * 0.06;
     p.vy = 14 + Math.random() * 16;
-    p.s.position.set(x, 12, z);
+    p.s.position.set(x, 12 + this.hy(x, z), z);
     p.s.visible = true;
   }
 
@@ -655,11 +707,14 @@ export class Renderer {
     const sf = Math.min(1.2, speed / PHYS.maxSpeed);
 
     // ---- camera ----
+    // on hilly days the camera rides the ground height (smoothed so it doesn't bob over every bump)
+    const gy = this.terrain ? this.terrain.heightAt(c.x, c.y) : 0;
+    this.camBase += (gy - this.camBase) * (1 - Math.exp(-6 * dt));
     if (this.orbit) {
       this.orbitT += dt * 0.16;
       const R = 390;
-      cam.position.set(c.x + Math.cos(this.orbitT) * R, 120, c.y + Math.sin(this.orbitT) * R);
-      cam.lookAt(c.x, 40, c.y);
+      cam.position.set(c.x + Math.cos(this.orbitT) * R, 120 + this.camBase, c.y + Math.sin(this.orbitT) * R);
+      cam.lookAt(c.x, 40 + gy, c.y);
       this.setFov(52, dt);
     } else {
       const fwd = c.vx * cos + c.vy * sin;
@@ -672,14 +727,22 @@ export class Renderer {
       const h = 46 + 12 * sf;
       const shake = (c.boostT > 0 ? 1.4 : 0) + this.shakeT * 16;
       this.shakeT = Math.max(0, this.shakeT - dt * 2.5);
-      cam.position.set(c.x - yc * dist + (Math.random() - 0.5) * shake, h + (Math.random() - 0.5) * shake, c.y - ys * dist + (Math.random() - 0.5) * shake);
-      cam.lookAt(c.x + yc * 80, 15, c.y + ys * 80);
+      const px = c.x - yc * dist + (Math.random() - 0.5) * shake;
+      const pz = c.y - ys * dist + (Math.random() - 0.5) * shake;
+      let py = h + this.camBase + (Math.random() - 0.5) * shake;
+      let ly = 15;
+      if (this.terrain) {
+        py = Math.max(py, this.terrain.heightAt(px, pz) + 14); // never dip into a hill behind the car
+        ly += this.terrain.heightAt(c.x + yc * 80, c.y + ys * 80) * 0.6 + this.camBase * 0.4; // look at where the road goes
+      }
+      cam.position.set(px, py, pz);
+      cam.lookAt(c.x + yc * 80, ly, c.y + ys * 80);
       this.setFov(60 + 15 * Math.min(1, sf) + (c.boostT > 0 ? 8 : 0), dt);
     }
 
     // ---- sun and shadows follow the car ----
-    this.sun.target.position.set(c.x, 0, c.y);
-    this.sun.position.set(c.x, 0, c.y).addScaledVector(this.sunDir, 1500);
+    this.sun.target.position.set(c.x, gy, c.y);
+    this.sun.position.set(c.x, gy, c.y).addScaledVector(this.sunDir, 1500);
     this.skyGroup.position.copy(cam.position);
 
     // ---- skid marks and smoke ----
@@ -745,6 +808,16 @@ export class Renderer {
     car.root.position.x = x;
     car.root.position.z = z;
     car.root.rotation.y = -a;
+    if (this.terrain) {
+      // sit on the ground and tilt with the slope (front and rear wheel heights)
+      const cx = Math.cos(a);
+      const cz = Math.sin(a);
+      const hf = this.terrain.heightAt(x + cx * 18, z + cz * 18);
+      const hb = this.terrain.heightAt(x - cx * 18, z - cz * 18);
+      car.root.rotation.order = 'YZX';
+      car.root.rotation.z = Math.atan2(hf - hb, 36);
+      car.root.position.y = ROAD_Y + (hf + hb) / 2;
+    }
     car.body.rotation.x = roll;
     for (const p of car.frontPivots) p.rotation.y = -steer * 0.45;
     for (const w of car.wheels) w.rotation.z = spin;

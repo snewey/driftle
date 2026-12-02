@@ -1,4 +1,5 @@
 import './style.css';
+import { mountPicker } from './preview-picker.js';
 import { inject } from '@vercel/analytics';
 import { dayKeyUTC, msUntilReset, generateTrack } from './track.js';
 import { Sim, DT, PHYS } from './sim.js';
@@ -24,10 +25,12 @@ const $ = (id) => document.getElementById(id);
 const todayKey = dayKeyUTC();
 const ARCHIVE_DAYS = 14;
 const dayOffset = (key, n) => new Date(Date.parse(key + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+// The preview build (VITE_PREVIEW=1, never the live game) may open any date, to try future tracks before they go live.
+const PREVIEW = import.meta.env.VITE_PREVIEW === '1';
 // ?day=YYYY-MM-DD opens one of the last 14 days as a practice track (never today's, never the future)
-const wantedDay = new URLSearchParams(location.search).get('day');
+const wantedDay = new URLSearchParams(location.search).get('day') || (PREVIEW ? '2026-12-06' : null);
 const dayKey =
-  wantedDay && /^\d{4}-\d{2}-\d{2}$/.test(wantedDay) && wantedDay < todayKey && wantedDay >= dayOffset(todayKey, -ARCHIVE_DAYS) ? wantedDay : todayKey;
+  wantedDay && /^\d{4}-\d{2}-\d{2}$/.test(wantedDay) && (PREVIEW || (wantedDay < todayKey && wantedDay >= dayOffset(todayKey, -ARCHIVE_DAYS))) ? wantedDay : todayKey;
 const isArchive = dayKey !== todayKey;
 const track = generateTrack(dayKey);
 const localBackend = new LocalBackend();
@@ -1044,3 +1047,5 @@ $('name-input').addEventListener('keydown', (e) => {
     saveDriverName();
   }
 });
+
+if (PREVIEW) mountPicker(dayKey);

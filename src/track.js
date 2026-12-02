@@ -1,6 +1,7 @@
 import { hashString, mulberry32 } from './rng.js';
 import { generateScenery } from './scenery.js';
 import { dayConfig, lapsForTrack, BIOMES } from './biomes.js';
+import { hillsFor, buildTerrain } from './terrain.js';
 
 export const TRACK_WIDTH = 160;
 export const SPACING = 20;
@@ -90,6 +91,9 @@ export function generateTrack(dayKey) {
   track.size = cfg.size;
   track.laps = cfg.v2 ? lapsForTrack(track.n) : 3;
   track.scenery = generateScenery(track);
+  // hills: only new days on hilly biomes; everything else has no terrain and drives exactly as before
+  const hills = hillsFor(dayKey, cfg.biome, cfg.v2);
+  track.terrain = hills ? buildTerrain(track, hills) : null;
   return track;
 }
 

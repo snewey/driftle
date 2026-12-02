@@ -44,6 +44,7 @@ export const PHYS = {
 };
 
 import { cellKey } from './scenery.js';
+import { GRAVITY } from './terrain.js';
 
 // Collisions: the car is three circles along its length, trees and buildings are circles.
 const CAR_OFFSETS = [-15, 0, 15];
@@ -269,6 +270,9 @@ export class Sim {
     if (c.drifting && onRoad) {
       c.charge = Math.min(P.maxCharge, c.charge + DT * (0.5 + slip * 1.5));
     }
+
+    // ---- slopes: downhill pulls the car forward, uphill holds it back (hilly days only) ----
+    if (t.terrain) vf -= GRAVITY * t.terrain.grade[this.idx] * Math.cos(c.a - t.ang[this.idx]) * DT;
 
     // ---- engine, brakes, drag ------------------------------------------
     const boosting = c.boostT > 0;
