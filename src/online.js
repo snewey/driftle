@@ -35,10 +35,22 @@ export function onAuthChange(cb) {
   supabase.auth.onAuthStateChange((_evt, session) => setTimeout(() => cb(session ? session.user : null), 0));
 }
 
+const GUEST_NAME = /^driver-\d+$/i;
+const claims = new Map(); // one name request at a time per guest
+
 /** Makes sure the signed-in user has a profile (display name). Returns the name. */
 export async function ensureProfile(user, wantedName) {
   const { data: row } = await supabase.from('profiles').select('name').eq('id', user.id).maybeSingle();
-  if (row) return row.name;
+  if (row) {
+    // a guest who just made a real account: apply the name they chose (it doesn't use up the weekly change)
+    const chosen = user.user_metadata?.name;
+    if (GUEST_NAME.test(row.name) && !user.is_anonymous && chosen && NAME_OK.test(chosen) && !GUEST_NAME.test(chosen)) {
+      const { data } = await supabase.rpc('rename_driver', { p_name: chosen });
+      if (data && data.name) return data.name;
+    }
+    return row.name;
+  }
+  if (user.is_anonymous) return claimGuestName(user.id);
   const name = wantedName || user.user_metadata?.name;
   if (!name || !NAME_OK.test(name)) throw new Error('Pick a driver name (2-16 letters, numbers, spaces, - or _).');
   const { error } = await supabase.from('profiles').insert({ id: user.id, name });
@@ -47,6 +59,43 @@ export async function ensureProfile(user, wantedName) {
     throw error;
   }
   return name;
+}
+
+function claimGuestName(uid) {
+  if (!claims.has(uid)) {
+    claims.set(
+      uid,
+      supabase.rpc('claim_guest_name').then(({ data, error }) => {
+        claims.delete(uid);
+        if (error) throw error;
+        return data;
+      }),
+    );
+  }
+  return claims.get(uid);
+}
+
+/** Starts a guest session (no email, no password) and gives it a numbered driver name like Driver-000123. */
+export async function signInAsGuest() {
+  const { data, error } = await supabase.auth.signInAnonymously();
+  if (error) throw error;
+  const name = await claimGuestName(data.user.id);
+  return { user: data.user, name };
+}
+
+/** Turns the current guest into a real account. Their times, number history and coins stay with them. */
+export async function upgradeGuest(email, password, name) {
+  if (!NAME_OK.test(name) || /^driver[ _-]?\d+$/i.test(name)) return { error: 'Driver name: 2-16 letters, numbers, spaces, - or _.' };
+  const { data: free } = await supabase.rpc('name_available', { p_name: name });
+  if (free === false) return { error: 'That driver name is already taken. Pick another one.' };
+  const { data, error } = await supabase.auth.updateUser({ email, password, data: { name } });
+  if (error) return { error: niceError(error) };
+  if (data.user.is_anonymous) return { confirm: true }; // waiting for the email link; the name is applied when they come back
+  try {
+    return { user: data.user, name: await ensureProfile(data.user) };
+  } catch (e) {
+    return { error: niceError(e) };
+  }
 }
 
 export async function signUp(email, password, name) {
@@ -100,7 +149,7 @@ export class OnlineBackend {
   async getLeaderboard(day) {
     const { data, error } = await supabase.rpc('get_leaderboard', { p_day: day, p_limit: 25 });
     if (error) throw error;
-    return (data || []).map((r) => ({
+    const rows = (data || []).map((r) => ({
       runId: r.user_id,
       name: r.name,
       timeMs: r.time_ms,
@@ -109,6 +158,17 @@ export class OnlineBackend {
       loadout: r.car ? { car: r.car, paint: r.paint, flame: r.flame, exhaust: r.exhaust, spoiler: r.spoiler, wheels: r.wheels, glow: r.glow } : null,
       isYou: !!this.user && r.user_id === this.user.id,
     }));
+    if (this.user) {
+      const { data: st } = await supabase.rpc('my_standing', { p_day: day });
+      if (st) {
+        rows.standing = { rank: Number(st.rank), timeMs: st.time_ms, total: Number(st.total) };
+        // outside the top 25: add your own row at the bottom so you can always see where you are
+        if (!rows.some((r) => r.isYou)) {
+          rows.push({ runId: this.user.id, name: this.name, timeMs: st.time_ms, rank: Number(st.rank), hasGhost: true, loadout: null, isYou: true, far: true });
+        }
+      }
+    }
+    return rows;
   }
 
   async submitRun({ day, timeMs, laps, ghost, inputs, boosts }) {

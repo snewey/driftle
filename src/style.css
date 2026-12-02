@@ -312,3 +312,8 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
   .tc-brake, .tc-drift { width: 76px; height: 70px; }
   .tc-stack { gap: 10px; }
 }
+
+/* your own row when you are outside the top of the list */
+#leaderboard li.far { margin-top:10px; position:relative; }
+#leaderboard li.far::before { content:''; position:absolute; left:8px; right:8px; top:-7px; border-top:2px dashed rgba(255,255,255,.22); }
+.guest-line { font-weight:700; margin-bottom:4px; }

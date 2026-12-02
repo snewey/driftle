@@ -8,7 +8,7 @@ import { Renderer } from './render3d.js';
 import { makeMinimap, drawMinimap } from './minimap.js';
 import { GameAudio } from './audio.js';
 import { LocalBackend, getSavedName, saveName } from './backend.js';
-import { onlineAvailable, OnlineBackend, currentUser, onAuthChange, ensureProfile, signIn, signUp, signOut } from './online.js';
+import { onlineAvailable, OnlineBackend, currentUser, onAuthChange, ensureProfile, signIn, signUp, signOut, signInAsGuest, upgradeGuest } from './online.js';
 import * as online from './online.js';
 import { initGarage, mockGarageApi } from './garage.js';
 import { loadDecal } from './car.js';
@@ -220,13 +220,15 @@ async function refreshMenuData() {
   $('lb-title').textContent = (isArchive ? 'LEADERBOARD FOR THIS DAY' : boardKind === 'online' ? "TODAY'S WORLDWIDE LEADERBOARD" : 'YOUR BEST TIMES TODAY');
   $('lb-note').textContent =
     boardKind === 'online'
-      ? account ? 'One best time per driver. Click a name to watch or race them.' : 'One best time per driver. Click a name to watch or race them. Create a free account (left) to post yours.'
+      ? (account ? 'One best time per driver. Click a name to watch or race them.' : 'One best time per driver. Click a name to watch or race them. Finish a run and you are on the board.') +
+        (board.standing ? ` You are #${board.standing.rank} of ${board.standing.total} today.` : '')
       : 'Offline leaderboard (this browser only).';
   const lead = board.length ? board[0].timeMs : 0;
   board.forEach((r, idx) => {
     const li = document.createElement('li');
     const rank = boardKind === 'online' ? r.rank : idx + 1;
     if (r.isYou && boardKind === 'online') li.classList.add('you');
+    if (r.far) li.classList.add('far');
     if (rank <= 3) li.classList.add('p' + rank);
     if (selected && selected.runId === r.runId) li.classList.add('sel');
 
@@ -400,6 +402,15 @@ async function onFinish() {
   const inputsData = packInputs(sim.inputRuns);
   const wait = new Promise((r) => setTimeout(r, 900));
   let res = null;
+  if (!isArchive && !account && onlineAvailable) {
+    // first finished run without an account: start a guest session so the time is posted (Driver-######)
+    try {
+      const g = await signInAsGuest();
+      setAccount(g.user, g.name);
+    } catch (err) {
+      console.error('Could not start a guest session', err);
+    }
+  }
   try {
     if (isArchive) res = await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData });
     else res = await backend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData, boosts: boostCount });
@@ -438,6 +449,9 @@ async function onFinish() {
   if (isArchive) {
     cb.textContent = 'Practice run on a past track: no Drift Coins and not posted.';
     cb.classList.remove('hidden');
+  } else if (account && account.guest && res) {
+    cb.innerHTML = `<div class="guest-line">You are <b>${account.name}</b>. Your time is on the worldwide board.</div><div class="muted tiny">Create a free account to pick your own name, customise your car and keep your times and Drift Coins.</div>`;
+    cb.classList.remove('hidden');
   } else if (account && res && res.coins) {
     const c = res.coins;
     const rows = [['Finished the race', c.finish], [`Drift boosts x${Math.min(boostCount, 20)}`, c.boosts], ['New personal best', c.pb], ['Top of the board', c.top]].filter((r) => r[1] > 0);
@@ -449,7 +463,7 @@ async function onFinish() {
     if (res.wallet != null) setCoinBadge(res.wallet);
     if (res.rank <= 3) cb.insertAdjacentHTML('beforeend', '<div class="unlock-line">🏆 You are in the top 3! Still there when the day ends (midnight UTC)? You unlock the Rainbow flame and glow.</div>');
   } else if (!account) {
-    cb.textContent = 'Sign in to earn Drift Coins for every race and spend them in the garage.';
+    cb.textContent = onlineAvailable ? 'Could not post your time. Check your connection.' : 'Sign in to earn Drift Coins for every race and spend them in the garage.';
     cb.classList.remove('hidden');
   } else cb.classList.add('hidden');
   $('finish-rank').textContent = res && res.rank ? (backend.kind === 'online' ? `Rank #${res.rank} worldwide today` : `Rank #${res.rank} in your runs today`) : backend.kind === 'online' ? 'Could not reach the leaderboard. Check your connection.' : onlineAvailable ? 'This time was NOT posted. Go back to the menu and create a free account to join the worldwide leaderboard.' : '';
@@ -814,10 +828,20 @@ $('rp-speed').addEventListener('click', (e) => {
 // ---- accounts ------------------------------------------------------------
 let authMode = 'in';
 function setAccount(user, name) {
-  account = user ? { user, name } : null;
+  account = user ? { user, name, guest: !!user.is_anonymous } : null;
   backend = account ? new OnlineBackend(user, name) : localBackend;
   const ni = $('name-input');
-  if (account) {
+  if (account && account.guest) {
+    ni.value = name;
+    ni.disabled = true;
+    $('name-save').classList.add('hidden');
+    $('name-msg').textContent = '';
+    $('name-label').textContent = 'YOUR DRIVER NUMBER (CREATE AN ACCOUNT TO PICK A NAME)';
+    $('account-text').textContent = `Racing as ${name}. Your times count on the worldwide board. Create a free account to customise your car and keep your times.`;
+    $('account-text').classList.add('warn');
+    $('account-btn').textContent = 'CREATE ACCOUNT';
+    $('account-btn').classList.add('primary-chip');
+  } else if (account) {
     ni.value = name;
     ni.disabled = false;
     $('name-label').textContent = 'DRIVER NAME (YOU CAN CHANGE IT ONCE A WEEK)';
@@ -830,8 +854,10 @@ function setAccount(user, name) {
     ni.value = getSavedName();
     $('name-save').classList.add('hidden');
     $('name-msg').textContent = '';
-    $('name-label').textContent = 'GUEST NAME (NOT POSTED ONLINE)';
-    $('account-text').textContent = 'Playing as a guest. Your times are NOT on the worldwide leaderboard. Create a free account to post them.';
+    $('name-label').textContent = onlineAvailable ? 'GUEST NAME (ONLY YOU SEE THIS)' : 'GUEST NAME (NOT POSTED ONLINE)';
+    $('account-text').textContent = onlineAvailable
+      ? 'Finish a run and you join the worldwide leaderboard as a numbered guest driver. Create a free account to pick a name and customise your car.'
+      : 'Playing as a guest. Your times are NOT on the worldwide leaderboard. Create a free account to post them.';
     $('account-text').classList.add('warn');
     $('account-btn').textContent = 'CREATE ACCOUNT / SIGN IN';
     $('account-btn').classList.add('primary-chip');
@@ -843,7 +869,7 @@ function setAccount(user, name) {
   carOwner = 'me';
   renderer.setCar(myLoadout, null);
   setCoinBadge(null);
-  if (account) loadMyGarage(user.id);
+  if (account && !account.guest) loadMyGarage(user.id);
   refreshMenuData();
 }
 
@@ -881,7 +907,14 @@ async function doAuth() {
   $('auth-go').disabled = true;
   authMsg('Working...', true);
   try {
-    if (authMode === 'up') {
+    if (authMode === 'up' && account && account.guest) {
+      const r = await upgradeGuest(email, pass, $('auth-name').value.trim());
+      if (r.error) return authMsg(r.error);
+      if (r.confirm) return authMsg('Check your email and click the confirm link. You keep your guest times, and your name is applied when you confirm.', true);
+      authMsg('');
+      $('auth').classList.add('hidden');
+      setAccount(r.user, r.name);
+    } else if (authMode === 'up') {
       const r = await signUp(email, pass, $('auth-name').value.trim());
       if (r.error) return authMsg(r.error);
       if (r.confirm) return authMsg('Check your email and click the confirm link, then sign in here.', true);
@@ -900,8 +933,13 @@ async function doAuth() {
 if (onlineAvailable) {
   $('account').classList.remove('hidden');
   $('account-btn').addEventListener('click', async () => {
-    if (account) await signOut();
-    else {
+    if (account && !account.guest) await signOut();
+    else if (account && account.guest) {
+      setAuthMode('up');
+      authMsg('Your guest times and coins move to your new account.', true);
+      $('auth').classList.remove('hidden');
+      $('auth-name').focus();
+    } else {
       setAuthMode('in');
       $('auth').classList.remove('hidden');
       $('auth-email').focus();
@@ -919,9 +957,9 @@ if (onlineAvailable) {
     },
   });
   $('home-garage').addEventListener('click', () => {
-    if (!account) {
-      setAuthMode('in');
-      authMsg('Sign in to customise your car.', true);
+    if (!account || account.guest) {
+      setAuthMode(account ? 'up' : 'in');
+      authMsg('Create a free account to customise your car.', true);
       $('auth').classList.remove('hidden');
       return $('auth-email').focus();
     }
@@ -946,7 +984,7 @@ if (onlineAvailable) {
     }
   });
   onAuthChange(async (u) => {
-    if (u && !(account && account.user.id === u.id)) {
+    if (u && !(account && account.user.id === u.id && account.guest === !!u.is_anonymous)) {
       try {
         setAccount(u, await ensureProfile(u));
       } catch (e) {
@@ -1021,10 +1059,10 @@ function nameMsg(t, bad = false) {
   $('name-msg').classList.toggle('warn', bad);
 }
 $('name-input').addEventListener('input', () => {
-  if (account) $('name-save').classList.toggle('hidden', $('name-input').value.trim() === account.name);
+  if (account && !account.guest) $('name-save').classList.toggle('hidden', $('name-input').value.trim() === account.name);
 });
 async function saveDriverName() {
-  if (!account) return;
+  if (!account || account.guest) return;
   const wanted = $('name-input').value.trim();
   if (wanted === account.name) return;
   $('name-save').disabled = true;
@@ -1042,7 +1080,7 @@ async function saveDriverName() {
 }
 $('name-save').addEventListener('click', saveDriverName);
 $('name-input').addEventListener('keydown', (e) => {
-  if (e.code === 'Enter' && account) {
+  if (e.code === 'Enter' && account && !account.guest) {
     e.stopPropagation();
     saveDriverName();
   }
