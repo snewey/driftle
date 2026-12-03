@@ -261,7 +261,8 @@ async function refreshMenuData() {
     const pic = document.createElement('img');
     pic.className = 'carpic';
     pic.alt = '';
-    const lo = boardKind === 'online' ? (r.isYou ? myLoadout : r.loadout) : null;
+    // drivers who never saved a car have no loadout row: show the default car instead of an empty gap
+    const lo = r.isYou && boardKind === 'online' ? myLoadout : r.loadout || DEFAULT_LOADOUT;
     const url = lo ? carThumb(lo) : null;
     if (url) pic.src = url;
     else pic.classList.add('none');
