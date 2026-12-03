@@ -36,10 +36,22 @@ export function onAuthChange(cb) {
 }
 
 const GUEST_NAME = /^driver-\d+$/i;
+async function profileName(uid) {
+  const { data } = await supabase.from('profiles').select('name').eq('id', uid).maybeSingle();
+  return data ? data.name : null;
+}
+const refreshed = new Set();
 const claims = new Map(); // one name request at a time per guest
 
 /** Makes sure the signed-in user has a profile (display name). Returns the name. */
 export async function ensureProfile(user, wantedName) {
+  // A guest who just made an account still carries a "guest" login token until it is refreshed,
+  // so refresh it here: the server then treats them as a real account and lets the name change.
+  if (!user.is_anonymous && !refreshed.has(user.id) && GUEST_NAME.test((await profileName(user.id)) || '')) {
+    refreshed.add(user.id); // once only, so a failed rename can't loop
+    const { data: fresh } = await supabase.auth.refreshSession();
+    if (fresh && fresh.user) user = fresh.user;
+  }
   const { data: row } = await supabase.from('profiles').select('name').eq('id', user.id).maybeSingle();
   if (row) {
     // a guest who just made a real account: apply the name they chose (it doesn't use up the weekly change)
