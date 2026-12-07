@@ -61,6 +61,37 @@ export const SLIDE = {
   kickTime: 0.2,
 };
 
+// Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
+export const SLIDE_RALLY = { ...SLIDE, enterSteer: 0.5, gripSlide: 1.6, maxAngle: 0.95, hold: 2.6, yawGain: 0.7, slipDrag: 1.0, kick: 0.45, kickTime: 0.25, liftKeep: 0.3 };
+
+// Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
+// cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
+export const RALLY = {
+  G: 1000, // total grip (px/s^2) on the road
+  offRoadGrip: 0.6,
+  a: 17, // centre of gravity to the front axle
+  b: 17, // and to the rear axle
+  kz: 19, // how hard the car is to rotate
+  hL: 0.28, // weight transfer
+  B: 6, // tyre stiffness
+  C: 1.35, // after the peak the tyre keeps about 85% of its grip, so a slide can be held
+  maxSteer: 0.52,
+  steerFade: 380, // less steering lock as speed rises
+  slideMinSpeed: 240,
+  slideRamp: 260,
+  slideAngle: 0.7, // slip angle (rad) the steering asks for at full lock on the throttle
+  cs: 1.4, // automatic counter-steer strength
+  powerSlip: 0.5, // how much steering on the throttle unloads the rear tyres
+  slipFloor: 120,
+  brakeFront: 0.6,
+  handbrakeRear: 0.22,
+  yawDamp: 0.6,
+  axSmooth: 0.25,
+  driftEnter: 0.2, // rear tyre slip (rad) that counts as a drift
+  driftExit: 0.09,
+  minSpeed: 30,
+};
+
 import { cellKey } from './scenery.js';
 import { GRAVITY } from './terrain.js';
 
@@ -101,7 +132,7 @@ export function locate(track, x, y, hint) {
 export class Sim {
   constructor(track, laps = 3) {
     this.track = track;
-    this.slide = !!track.slide;
+    this.slide = track.slide || false; // false, 'slide' or 'rally'
     this.laps = laps;
     this.reset();
   }
@@ -122,6 +153,8 @@ export class Sim {
       boostT: 0,
       kickT: 0,
       kickDir: 0,
+      r: 0,
+      ax: 0,
     };
     this.idx = si;
     this.dist = 0;
@@ -239,116 +272,211 @@ export class Sim {
 
     const onRoad = this.dist <= t.halfWidth + P.kerb;
 
-    // ---- steering -------------------------------------------------------
-    let cos = Math.cos(c.a);
-    let sin = Math.sin(c.a);
-    let vf = c.vx * cos + c.vy * sin;
-    const speed0 = Math.hypot(c.vx, c.vy);
+    let cos;
+    let sin;
+    let vf;
+    let vl;
+    const rally = this.slide === 'tyre' && c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a) > RALLY.minSpeed;
+    if (!rally) {
+      c.r = 0;
+      // ---- steering -------------------------------------------------------
+      cos = Math.cos(c.a);
+      sin = Math.sin(c.a);
+      vf = c.vx * cos + c.vy * sin;
+      const speed0 = Math.hypot(c.vx, c.vy);
 
-    const target = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-    c.steer += (target - c.steer) * Math.min(1, DT * P.steerResponse);
-    const lowSpeed = Math.min(1, speed0 / P.steerFullSpeed);
-    const highSpeed = 1 - P.highSpeedSteerLoss * Math.min(1, speed0 / P.maxSpeed);
-    const Q = SLIDE;
-    const autoSlide = this.slide;
-    let yawGain = c.drifting ? (autoSlide ? Q.yawGain : P.driftYawBonus) : 1;
-    if (!autoSlide && c.steer * c.beta < 0) {
-      // steering deeper into the slide: fade out the rotation so the car doesn't spin
-      yawGain *= 1 - Math.min(1, Math.max(0, (Math.abs(c.beta) - P.overSlip) / 0.5)) * 0.9;
-    }
-    const dir = vf >= -10 ? 1 : -1;
-    c.a += c.steer * P.steerRate * lowSpeed * highSpeed * yawGain * dir * DT;
-    if (autoSlide && c.kickT > 0) {
-      c.a += c.kickDir * (Q.kick / Q.kickTime) * DT;
-      c.kickT = Math.max(0, c.kickT - DT);
-    }
-    if (autoSlide && c.drifting && !inp.handbrake && dir > 0) {
-      // settle toward the slip angle the steering asks for: more lock = deeper slide, centred = straightens out
-      const want = -c.steer * Q.maxAngle * (0.4 + 0.6 * Math.min(1, speed0 / P.maxSpeed));
-      c.a += Q.hold * (c.beta - want) * DT;
-    }
-    if (inp.handbrake && speed0 > 150) c.a += c.steer * P.handbrakeYaw * DT;
+      const target = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      c.steer += (target - c.steer) * Math.min(1, DT * P.steerResponse);
+      const lowSpeed = Math.min(1, speed0 / P.steerFullSpeed);
+      const highSpeed = 1 - P.highSpeedSteerLoss * Math.min(1, speed0 / P.maxSpeed);
+      const rallyFeel = this.slide === 'rally';
+      const Q = rallyFeel ? SLIDE_RALLY : SLIDE;
+      const autoSlide = this.slide === 'slide' || rallyFeel;
+      let yawGain = c.drifting ? (autoSlide ? Q.yawGain : P.driftYawBonus) : 1;
+      if (!autoSlide && c.steer * c.beta < 0) {
+        // steering deeper into the slide: fade out the rotation so the car doesn't spin
+        yawGain *= 1 - Math.min(1, Math.max(0, (Math.abs(c.beta) - P.overSlip) / 0.5)) * 0.9;
+      }
+      const dir = vf >= -10 ? 1 : -1;
+      c.a += c.steer * P.steerRate * lowSpeed * highSpeed * yawGain * dir * DT;
+      if (autoSlide && c.kickT > 0) {
+        c.a += c.kickDir * (Q.kick / Q.kickTime) * DT;
+        c.kickT = Math.max(0, c.kickT - DT);
+      }
+      if (autoSlide && c.drifting && !inp.handbrake && dir > 0) {
+        // settle toward the slip angle the steering asks for: more lock = deeper slide, centred = straightens out
+        let want = -c.steer * Q.maxAngle * (0.4 + 0.6 * Math.min(1, speed0 / P.maxSpeed));
+        if (rallyFeel && !inp.throttle) want *= Q.liftKeep; // ease off the gas and the tail comes back
+        c.a += Q.hold * (c.beta - want) * DT;
+      }
+      if (inp.handbrake && speed0 > 150) c.a += c.steer * P.handbrakeYaw * DT;
 
-    // ---- velocity in the car's new frame -------------------------------
-    cos = Math.cos(c.a);
-    sin = Math.sin(c.a);
-    vf = c.vx * cos + c.vy * sin;
-    let vl = -c.vx * sin + c.vy * cos;
-    const sp = Math.hypot(vf, vl);
-    const beta = vf >= 0 && sp > 30 ? Math.atan2(vl, vf) : 0;
-    const slip = Math.abs(beta);
-    c.beta = beta;
+      // ---- velocity in the car's new frame -------------------------------
+      cos = Math.cos(c.a);
+      sin = Math.sin(c.a);
+      vf = c.vx * cos + c.vy * sin;
+      vl = -c.vx * sin + c.vy * cos;
+      const sp = Math.hypot(vf, vl);
+      const beta = vf >= 0 && sp > 30 ? Math.atan2(vl, vf) : 0;
+      const slip = Math.abs(beta);
+      c.beta = beta;
 
-    // ---- drift state and boost -----------------------------------------
-    const wasDrifting = c.drifting;
-    // breaks into a slide on the throttle, or by lifting off mid-corner (the tail comes round either way)
-    const kick = autoSlide && !inp.brake && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
-    if (!c.drifting) {
-      if (
-        sp > P.driftMinSpeed &&
-        (slip > P.driftEnterSlip || kick || (inp.handbrake && Math.abs(c.steer) > 0.3))
-      ) {
-        c.drifting = true;
-        if (autoSlide && Math.abs(c.steer) > 0.3) {
-          c.kickT = Q.kickTime; // the tail swings out
-          c.kickDir = c.steer > 0 ? 1 : -1;
+      // ---- drift state and boost -----------------------------------------
+      const wasDrifting = c.drifting;
+      // breaks into a slide on the throttle, or by lifting off mid-corner (the tail comes round either way)
+      const kick = autoSlide && !inp.brake && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
+      if (!c.drifting) {
+        if (
+          sp > P.driftMinSpeed &&
+          (slip > P.driftEnterSlip || kick || (inp.handbrake && Math.abs(c.steer) > 0.3))
+        ) {
+          c.drifting = true;
+          if (autoSlide && Math.abs(c.steer) > 0.3) {
+            c.kickT = Q.kickTime; // the tail swings out
+            c.kickDir = c.steer > 0 ? 1 : -1;
+          }
         }
+      } else if (autoSlide) {
+        if (sp < P.driftExitSpeed || (slip < P.driftExitSlip && Math.abs(c.steer) < Q.holdSteer && !inp.handbrake)) c.drifting = false;
+      } else if (sp < P.driftExitSpeed || (slip < P.driftExitSlip && !inp.handbrake)) {
+        c.drifting = false;
       }
-    } else if (autoSlide) {
-      if (sp < P.driftExitSpeed || (slip < P.driftExitSlip && Math.abs(c.steer) < Q.holdSteer && !inp.handbrake)) c.drifting = false;
-    } else if (sp < P.driftExitSpeed || (slip < P.driftExitSlip && !inp.handbrake)) {
-      c.drifting = false;
-    }
-    if (wasDrifting && !c.drifting) {
-      if (c.charge >= P.minCharge && onRoad) {
-        c.boostT = Math.min(P.maxBoostTime, 0.5 + c.charge * 0.55);
-        vf += P.boostImpulse * Math.min(1, c.charge / P.maxCharge);
-        this.events.push({ type: 'boost', power: c.charge });
+      if (wasDrifting && !c.drifting) {
+        if (c.charge >= P.minCharge && onRoad) {
+          c.boostT = Math.min(P.maxBoostTime, 0.5 + c.charge * 0.55);
+          vf += P.boostImpulse * Math.min(1, c.charge / P.maxCharge);
+          this.events.push({ type: 'boost', power: c.charge });
+        }
+        c.charge = 0;
       }
-      c.charge = 0;
-    }
-    if (c.drifting && onRoad) {
-      c.charge = Math.min(P.maxCharge, c.charge + DT * (0.5 + slip * 1.5));
-    }
+      if (c.drifting && onRoad) {
+        c.charge = Math.min(P.maxCharge, c.charge + DT * (0.5 + slip * 1.5));
+      }
 
-    // ---- slopes: downhill pulls the car forward, uphill holds it back (hilly days only) ----
-    if (t.terrain) vf -= GRAVITY * t.terrain.grade[this.idx] * Math.cos(c.a - t.ang[this.idx]) * DT;
+      // ---- slopes: downhill pulls the car forward, uphill holds it back (hilly days only) ----
+      if (t.terrain) vf -= GRAVITY * t.terrain.grade[this.idx] * Math.cos(c.a - t.ang[this.idx]) * DT;
 
-    // ---- engine, brakes, drag ------------------------------------------
-    const boosting = c.boostT > 0;
-    const maxV = P.maxSpeed * (boosting ? P.boostSpeedMul : 1);
-    if (inp.throttle && !inp.brake) {
-      const k = Math.max(0, 1 - Math.max(vf, 0) / maxV);
-      vf += P.accel * (boosting ? P.boostAccelMul : 1) * k * DT;
-    } else if (inp.brake) {
-      if (vf > 15) vf = Math.max(0, vf - P.brake * DT);
-      else vf = Math.max(-P.reverseMax, vf - P.reverseAccel * DT);
+      // ---- engine, brakes, drag ------------------------------------------
+      const boosting = c.boostT > 0;
+      const maxV = P.maxSpeed * (boosting ? P.boostSpeedMul : 1);
+      if (inp.throttle && !inp.brake) {
+        const k = Math.max(0, 1 - Math.max(vf, 0) / maxV);
+        vf += P.accel * (boosting ? P.boostAccelMul : 1) * k * DT;
+      } else if (inp.brake) {
+        if (vf > 15) vf = Math.max(0, vf - P.brake * DT);
+        else vf = Math.max(-P.reverseMax, vf - P.reverseAccel * DT);
+      } else {
+        const co = P.coast * DT;
+        vf = Math.abs(vf) <= co ? 0 : vf - Math.sign(vf) * co;
+      }
+      vf -= vf * P.drag * DT;
+      if (inp.handbrake) vf -= vf * P.handbrakeDrag * DT;
+      if (!c.drifting && !inp.handbrake) {
+        // cornering without drifting scrubs speed: sliding is the fast way round
+        vf -= Math.max(vf, 0) * Math.abs(c.steer) * Math.min(1, speed0 / P.maxSpeed) * P.scrub * DT;
+      }
+
+      // ---- tyre grip: rotate the velocity toward where the car is pointing ----
+      let grip = c.drifting ? P.gripDrift : P.gripNormal;
+      if (autoSlide && c.drifting) grip = inp.brake ? Q.gripBrake : inp.throttle ? Q.gripSlide : Q.gripLift;
+      if (inp.handbrake) grip = P.gripHandbrake;
+      if (vf >= 0 && Math.hypot(vf, vl) > 30) {
+        const b = Math.atan2(vl, vf);
+        const s = Math.hypot(vf, vl);
+        const b2 = b * Math.exp(-grip * DT);
+        const s2 = s * (1 - (autoSlide ? Q.slipDrag : P.slipDrag) * Math.sin(b) * Math.sin(b) * DT);
+        vf = s2 * Math.cos(b2);
+        vl = s2 * Math.sin(b2);
+      } else {
+        vl *= Math.exp(-grip * DT);
+      }
+
     } else {
-      const co = P.coast * DT;
-      vf = Math.abs(vf) <= co ? 0 : vf - Math.sign(vf) * co;
+      // ---- rally handling: a grip-limited car (front and rear tyres, weight transfer, rear drive). There is no
+      // separate "drift" state: the tail goes when the rear tyres run out of grip, and you catch it with the steering.
+      const R = RALLY;
+      const target = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      c.steer += (target - c.steer) * Math.min(1, DT * P.steerResponse);
+      cos = Math.cos(c.a);
+      sin = Math.sin(c.a);
+      vf = c.vx * cos + c.vy * sin;
+      vl = -c.vx * sin + c.vy * cos;
+      const v = Math.hypot(vf, vl);
+      const vfe = Math.max(vf, R.slipFloor);
+      const mu = onRoad ? 1 : R.offRoadGrip;
+      // front wheel angle: speed sensitive, and the front wheels help point along the way you are travelling
+      const dmax = R.maxSteer / (1 + (v / R.steerFade) * (v / R.steerFade));
+      let delta = c.steer * dmax;
+      const frontDir = Math.atan2(vl + R.a * c.r, vfe);
+      // power slide: with the throttle down and steering on, the rear lets go and the car aims for a slide angle that
+      // follows the steering; the front wheels counter-steer by themselves to hold it (keys can't do fine counter-steer)
+      const powerOn = inp.throttle && !inp.brake && v > R.slideMinSpeed;
+      const sf = powerOn ? Math.min(1, (v - R.slideMinSpeed) / R.slideRamp) : 0;
+      const want = -c.steer * R.slideAngle * sf;
+      delta += R.cs * (Math.atan2(vl, vfe) - want);
+      delta = Math.max(-0.75, Math.min(0.75, delta));
+      const alphaF = frontDir - delta;
+      const alphaR = Math.atan2(vl - R.b * c.r, vfe);
+      // tyre loads: acceleration loads the rear, braking loads the front
+      const L2 = R.a + R.b;
+      const n0f = (R.G * R.b) / L2;
+      const n0r = (R.G * R.a) / L2;
+      const nf = Math.max(0.3 * n0f, n0f - R.hL * c.ax) * mu;
+      const nr = Math.max(0.3 * n0r, n0r + R.hL * c.ax) * mu * (1 - R.powerSlip * Math.abs(c.steer) * sf);
+      // longitudinal forces: engine on the rear axle, brakes on both
+      const boosting = c.boostT > 0;
+      const maxV = P.maxSpeed * (boosting ? P.boostSpeedMul : 1);
+      let fxr = 0;
+      let fxf = 0;
+      if (inp.throttle && !inp.brake) fxr = P.accel * (boosting ? P.boostAccelMul : 1) * Math.max(0, 1 - Math.max(vf, 0) / maxV);
+      else if (inp.brake) {
+        fxf = -P.brake * R.brakeFront;
+        fxr = -P.brake * (1 - R.brakeFront);
+      } else fxr = -P.coast;
+      if (inp.handbrake) fxr -= vf * P.handbrakeDrag * 4;
+      const capF = nf;
+      const capR = nr * (inp.handbrake ? 1 : 1);
+      fxf = Math.max(-capF, Math.min(capF, fxf));
+      fxr = Math.max(-capR, Math.min(capR, fxr));
+      const fyMaxF = Math.sqrt(Math.max(0, capF * capF - fxf * fxf));
+      let fyMaxR = Math.sqrt(Math.max(0, capR * capR - fxr * fxr));
+      if (inp.handbrake) fyMaxR *= R.handbrakeRear;
+      const curve = (al) => Math.sin(R.C * Math.atan(R.B * al));
+      const fyf = -fyMaxF * curve(alphaF);
+      const fyr = -fyMaxR * curve(alphaR);
+      const cd = Math.cos(delta);
+      const sd = Math.sin(delta);
+      const vf0 = vf;
+      vf += (fxr + fxf * cd - fyf * sd + c.r * vl) * DT;
+      vl += (fyf * cd + fxf * sd + fyr - c.r * vf0) * DT;
+      c.r += ((R.a * (fyf * cd + fxf * sd) - R.b * fyr) / (R.kz * R.kz) - R.yawDamp * c.r) * DT;
+      c.a += c.r * DT;
+      vf -= vf * P.drag * DT;
+      c.ax += ((vf - vf0) / DT - c.ax) * R.axSmooth;
+      cos = Math.cos(c.a);
+      sin = Math.sin(c.a);
+      const sp = Math.hypot(vf, vl);
+      const beta = vf >= 0 && sp > 30 ? Math.atan2(vl, vf) : 0;
+      const slip = Math.abs(beta);
+      c.beta = beta;
+      // drift flag (for smoke, skid marks, boost charge): the rear is properly sliding
+      const wasDrifting = c.drifting;
+      if (!c.drifting) {
+        if (sp > P.driftMinSpeed && (Math.abs(alphaR) > R.driftEnter || (inp.handbrake && Math.abs(c.steer) > 0.3))) c.drifting = true;
+      } else if (sp < P.driftExitSpeed || (Math.abs(alphaR) < R.driftExit && !inp.handbrake)) {
+        c.drifting = false;
+      }
+      if (wasDrifting && !c.drifting) {
+        if (c.charge >= P.minCharge && onRoad) {
+          c.boostT = Math.min(P.maxBoostTime, 0.5 + c.charge * 0.55);
+          vf += P.boostImpulse * Math.min(1, c.charge / P.maxCharge);
+          this.events.push({ type: 'boost', power: c.charge });
+        }
+        c.charge = 0;
+      }
+      if (c.drifting && onRoad) c.charge = Math.min(P.maxCharge, c.charge + DT * (0.5 + slip * 1.5));
+      if (t.terrain) vf -= GRAVITY * t.terrain.grade[this.idx] * Math.cos(c.a - t.ang[this.idx]) * DT;
     }
-    vf -= vf * P.drag * DT;
-    if (inp.handbrake) vf -= vf * P.handbrakeDrag * DT;
-    if (!c.drifting && !inp.handbrake) {
-      // cornering without drifting scrubs speed: sliding is the fast way round
-      vf -= Math.max(vf, 0) * Math.abs(c.steer) * Math.min(1, speed0 / P.maxSpeed) * P.scrub * DT;
-    }
-
-    // ---- tyre grip: rotate the velocity toward where the car is pointing ----
-    let grip = c.drifting ? P.gripDrift : P.gripNormal;
-    if (autoSlide && c.drifting) grip = inp.brake ? Q.gripBrake : inp.throttle ? Q.gripSlide : Q.gripLift;
-    if (inp.handbrake) grip = P.gripHandbrake;
-    if (vf >= 0 && Math.hypot(vf, vl) > 30) {
-      const b = Math.atan2(vl, vf);
-      const s = Math.hypot(vf, vl);
-      const b2 = b * Math.exp(-grip * DT);
-      const s2 = s * (1 - (autoSlide ? Q.slipDrag : P.slipDrag) * Math.sin(b) * Math.sin(b) * DT);
-      vf = s2 * Math.cos(b2);
-      vl = s2 * Math.sin(b2);
-    } else {
-      vl *= Math.exp(-grip * DT);
-    }
-
     // ---- grass ----------------------------------------------------------
     if (!onRoad) {
       const g = Math.exp(-P.grassDrag * DT);
@@ -377,6 +505,8 @@ export class Sim {
       c.vy = 0;
       c.steer = 0;
       c.beta = 0;
+      c.r = 0;
+      c.ax = 0;
       c.drifting = false;
       c.kickT = 0;
       c.charge = 0;

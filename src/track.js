@@ -12,14 +12,16 @@ export const SPACING = 20;
 // testing; a forced run is never submitted (main.js), so test laps can't land on the real leaderboard.
 export const SLIDE_CUTOVER = '2026-12-09';
 export function slideFor(dayKey) {
+  // mode: false (old handling), 'slide' (kinematic auto-slide) or 'rally' (tyre-model rally handling)
   let force = null;
+  const norm = (v) => (v === 'rally' ? 'rally' : v === true || v === '1' || v === 'slide' ? 'slide' : v === false || v === '0' ? false : null);
   try {
     const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('slide') : null;
-    if (q === '1') force = true;
-    else if (q === '0') force = false;
-    else if (typeof window !== 'undefined' && typeof window.__SLIDE_FORCE === 'boolean') force = window.__SLIDE_FORCE; // set by the in-Claude test page
+    force = norm(q);
+    if (force === null && typeof window !== 'undefined') force = norm(window.__SLIDE_FORCE); // set by the in-Claude test page
   } catch (_) { /* no address bar (tests, node) */ }
-  return { on: force === null ? dayKey >= SLIDE_CUTOVER : force, forced: force !== null && force !== (dayKey >= SLIDE_CUTOVER) };
+  const def = dayKey >= SLIDE_CUTOVER ? 'slide' : false;
+  return { on: force === null ? def : force, forced: force !== null && force !== def };
 }
 const MIN_RADIUS = 165; // tightest corner allowed (px): tight enough to reward drifting, wide enough to stay driveable
 const WIDE_MIN_RADIUS = 195; // a wider road needs slightly wider corners so the inside edge never pinches
