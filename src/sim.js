@@ -68,7 +68,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.26, kickTime: 0.32, liftKeep: 0.2, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.26, kickTime: 0.32, liftKeep: 0.2, yawEase: 5, wantEase: 4.5, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -308,6 +308,12 @@ export class Sim {
       const Q = rallyFeel ? SLIDE_RALLY : SLIDE;
       const autoSlide = this.slide === 'slide' || rallyFeel;
       let yawGain = c.drifting ? (autoSlide ? Q.yawGain : P.driftYawBonus) : 1;
+      if (rallyFeel) {
+        // ease the turn rate between grip and slide so entering or leaving a slide never snaps the car round
+        if (c.yawS === undefined) c.yawS = yawGain;
+        c.yawS += (yawGain - c.yawS) * Math.min(1, DT * Q.yawEase);
+        yawGain = c.yawS;
+      }
       if (!autoSlide && c.steer * c.beta < 0) {
         // steering deeper into the slide: fade out the rotation so the car doesn't spin
         yawGain *= 1 - Math.min(1, Math.max(0, (Math.abs(c.beta) - P.overSlip) / 0.5)) * 0.9;
@@ -315,13 +321,20 @@ export class Sim {
       const dir = vf >= -10 ? 1 : -1;
       c.a += c.steer * P.steerRate * lowSpeed * highSpeed * yawGain * dir * DT;
       if (autoSlide && c.kickT > 0) {
-        c.a += c.kickDir * (Q.kick / Q.kickTime) * DT;
+        const kp = rallyFeel ? Math.sin(Math.PI * (1 - c.kickT / Q.kickTime)) * (Math.PI / 2) : 1; // bell-shaped swing in Rally feel
+        c.a += c.kickDir * (Q.kick / Q.kickTime) * kp * DT;
         c.kickT = Math.max(0, c.kickT - DT);
       }
       if (autoSlide && c.drifting && !inp.handbrake && dir > 0) {
         // settle toward the slip angle the steering asks for: more lock = deeper slide, centred = straightens out
         let want = -c.steer * Q.maxAngle * (0.4 + 0.6 * Math.min(1, speed0 / P.maxSpeed));
         if (rallyFeel && !inp.throttle) want *= inp.brake ? Q.brakeKeep : Q.liftKeep; // ease off the gas and the tail comes back
+        if (rallyFeel) {
+          // the asked-for angle changes smoothly, so lifting or turning the wheel never yanks the car to a new angle
+          if (c.wantS === undefined) c.wantS = c.beta;
+          c.wantS += (want - c.wantS) * Math.min(1, DT * Q.wantEase);
+          want = c.wantS;
+        }
         c.a += Q.hold * (c.beta - want) * DT;
       }
       if (inp.handbrake && speed0 > 150) c.a += c.steer * P.handbrakeYaw * DT;
