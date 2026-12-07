@@ -17,6 +17,7 @@ export function slideFor(dayKey) {
     const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('slide') : null;
     if (q === '1') force = true;
     else if (q === '0') force = false;
+    else if (typeof window !== 'undefined' && typeof window.__SLIDE_FORCE === 'boolean') force = window.__SLIDE_FORCE; // set by the in-Claude test page
   } catch (_) { /* no address bar (tests, node) */ }
   return { on: force === null ? dayKey >= SLIDE_CUTOVER : force, forced: force !== null && force !== (dayKey >= SLIDE_CUTOVER) };
 }

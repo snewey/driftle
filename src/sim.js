@@ -50,13 +50,15 @@ export const SLIDE = {
   minSpeed: 300, // below this the car just grips
   enterSteer: 0.62, // steering past this (with throttle) starts a slide
   holdSteer: 0.25, // steering below this (and little slip) ends it
-  gripSlide: 3.4, // tyre grip while sliding on the throttle (normal is 10)
-  gripLift: 7.5, // lifting the throttle: the tyres come back
+  gripSlide: 2.3, // tyre grip while sliding on the throttle (normal is 10): low, so the car floats sideways
+  gripLift: 6.5, // lifting the throttle: the tyres come back
   gripBrake: 10,
-  maxAngle: 0.62, // slip angle (rad) asked for at full steering and full speed
-  hold: 3.2, // how strongly the car settles to the asked-for angle
-  yawGain: 0.8,
-  slipDrag: 1.5, // a deep slide bleeds speed: sliding wide is not free
+  maxAngle: 1.15, // slip angle (rad, about 66 degrees) asked for at full steering and full speed
+  hold: 3.8, // how strongly the car settles to the asked-for angle
+  yawGain: 0.5, // less plain turning while sliding: the angle does the work
+  slipDrag: 1.6, // a deep slide bleeds speed: sliding wide is not free
+  kick: 0.34, // the tail swings out by this much (rad) when the slide breaks
+  kickTime: 0.2,
 };
 
 import { cellKey } from './scenery.js';
@@ -118,6 +120,8 @@ export class Sim {
       drifting: false,
       charge: 0,
       boostT: 0,
+      kickT: 0,
+      kickDir: 0,
     };
     this.idx = si;
     this.dist = 0;
@@ -254,6 +258,10 @@ export class Sim {
     }
     const dir = vf >= -10 ? 1 : -1;
     c.a += c.steer * P.steerRate * lowSpeed * highSpeed * yawGain * dir * DT;
+    if (autoSlide && c.kickT > 0) {
+      c.a += c.kickDir * (Q.kick / Q.kickTime) * DT;
+      c.kickT = Math.max(0, c.kickT - DT);
+    }
     if (autoSlide && c.drifting && !inp.handbrake && dir > 0) {
       // settle toward the slip angle the steering asks for: more lock = deeper slide, centred = straightens out
       const want = -c.steer * Q.maxAngle * (0.4 + 0.6 * Math.min(1, speed0 / P.maxSpeed));
@@ -273,13 +281,18 @@ export class Sim {
 
     // ---- drift state and boost -----------------------------------------
     const wasDrifting = c.drifting;
-    const kick = autoSlide && inp.throttle && !inp.brake && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
+    // breaks into a slide on the throttle, or by lifting off mid-corner (the tail comes round either way)
+    const kick = autoSlide && !inp.brake && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
     if (!c.drifting) {
       if (
         sp > P.driftMinSpeed &&
         (slip > P.driftEnterSlip || kick || (inp.handbrake && Math.abs(c.steer) > 0.3))
       ) {
         c.drifting = true;
+        if (autoSlide && Math.abs(c.steer) > 0.3) {
+          c.kickT = Q.kickTime; // the tail swings out
+          c.kickDir = c.steer > 0 ? 1 : -1;
+        }
       }
     } else if (autoSlide) {
       if (sp < P.driftExitSpeed || (slip < P.driftExitSlip && Math.abs(c.steer) < Q.holdSteer && !inp.handbrake)) c.drifting = false;
@@ -365,6 +378,7 @@ export class Sim {
       c.steer = 0;
       c.beta = 0;
       c.drifting = false;
+      c.kickT = 0;
       c.charge = 0;
       c.boostT = 0;
       this.idx = j;
