@@ -43,6 +43,22 @@ export const PHYS = {
   kerb: 8,
 };
 
+// "Auto-slide" handling (from SLIDE_CUTOVER on, see track.js): no button needed. Steer hard at speed with the
+// throttle down and the car breaks into a slide by itself; how deep it goes follows how hard you steer, lifting
+// off the throttle makes the tyres bite again, and braking grips it up. Days before the cutover are untouched.
+export const SLIDE = {
+  minSpeed: 300, // below this the car just grips
+  enterSteer: 0.62, // steering past this (with throttle) starts a slide
+  holdSteer: 0.25, // steering below this (and little slip) ends it
+  gripSlide: 3.4, // tyre grip while sliding on the throttle (normal is 10)
+  gripLift: 7.5, // lifting the throttle: the tyres come back
+  gripBrake: 10,
+  maxAngle: 0.62, // slip angle (rad) asked for at full steering and full speed
+  hold: 3.2, // how strongly the car settles to the asked-for angle
+  yawGain: 0.8,
+  slipDrag: 1.5, // a deep slide bleeds speed: sliding wide is not free
+};
+
 import { cellKey } from './scenery.js';
 import { GRAVITY } from './terrain.js';
 
@@ -83,6 +99,7 @@ export function locate(track, x, y, hint) {
 export class Sim {
   constructor(track, laps = 3) {
     this.track = track;
+    this.slide = !!track.slide;
     this.laps = laps;
     this.reset();
   }
@@ -228,13 +245,20 @@ export class Sim {
     c.steer += (target - c.steer) * Math.min(1, DT * P.steerResponse);
     const lowSpeed = Math.min(1, speed0 / P.steerFullSpeed);
     const highSpeed = 1 - P.highSpeedSteerLoss * Math.min(1, speed0 / P.maxSpeed);
-    let yawGain = c.drifting ? P.driftYawBonus : 1;
-    if (c.steer * c.beta < 0) {
+    const Q = SLIDE;
+    const autoSlide = this.slide;
+    let yawGain = c.drifting ? (autoSlide ? Q.yawGain : P.driftYawBonus) : 1;
+    if (!autoSlide && c.steer * c.beta < 0) {
       // steering deeper into the slide: fade out the rotation so the car doesn't spin
       yawGain *= 1 - Math.min(1, Math.max(0, (Math.abs(c.beta) - P.overSlip) / 0.5)) * 0.9;
     }
     const dir = vf >= -10 ? 1 : -1;
     c.a += c.steer * P.steerRate * lowSpeed * highSpeed * yawGain * dir * DT;
+    if (autoSlide && c.drifting && !inp.handbrake && dir > 0) {
+      // settle toward the slip angle the steering asks for: more lock = deeper slide, centred = straightens out
+      const want = -c.steer * Q.maxAngle * (0.4 + 0.6 * Math.min(1, speed0 / P.maxSpeed));
+      c.a += Q.hold * (c.beta - want) * DT;
+    }
     if (inp.handbrake && speed0 > 150) c.a += c.steer * P.handbrakeYaw * DT;
 
     // ---- velocity in the car's new frame -------------------------------
@@ -249,13 +273,16 @@ export class Sim {
 
     // ---- drift state and boost -----------------------------------------
     const wasDrifting = c.drifting;
+    const kick = autoSlide && inp.throttle && !inp.brake && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
     if (!c.drifting) {
       if (
         sp > P.driftMinSpeed &&
-        (slip > P.driftEnterSlip || (inp.handbrake && Math.abs(c.steer) > 0.3))
+        (slip > P.driftEnterSlip || kick || (inp.handbrake && Math.abs(c.steer) > 0.3))
       ) {
         c.drifting = true;
       }
+    } else if (autoSlide) {
+      if (sp < P.driftExitSpeed || (slip < P.driftExitSlip && Math.abs(c.steer) < Q.holdSteer && !inp.handbrake)) c.drifting = false;
     } else if (sp < P.driftExitSpeed || (slip < P.driftExitSlip && !inp.handbrake)) {
       c.drifting = false;
     }
@@ -296,12 +323,13 @@ export class Sim {
 
     // ---- tyre grip: rotate the velocity toward where the car is pointing ----
     let grip = c.drifting ? P.gripDrift : P.gripNormal;
+    if (autoSlide && c.drifting) grip = inp.brake ? Q.gripBrake : inp.throttle ? Q.gripSlide : Q.gripLift;
     if (inp.handbrake) grip = P.gripHandbrake;
     if (vf >= 0 && Math.hypot(vf, vl) > 30) {
       const b = Math.atan2(vl, vf);
       const s = Math.hypot(vf, vl);
       const b2 = b * Math.exp(-grip * DT);
-      const s2 = s * (1 - P.slipDrag * Math.sin(b) * Math.sin(b) * DT);
+      const s2 = s * (1 - (autoSlide ? Q.slipDrag : P.slipDrag) * Math.sin(b) * Math.sin(b) * DT);
       vf = s2 * Math.cos(b2);
       vl = s2 * Math.sin(b2);
     } else {

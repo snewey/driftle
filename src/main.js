@@ -44,6 +44,12 @@ const renderer = new Renderer($('game'), track);
 const miniMap = makeMinimap(track, 220, 160);
 const previewMap = makeMinimap(track, 360, 240);
 
+if (track.slideTest) {
+  const tag = document.createElement('div');
+  tag.textContent = `TEST: auto-slide ${track.slide ? 'ON' : 'OFF'} (times not saved)`;
+  tag.style.cssText = 'position:fixed;left:8px;top:8px;z-index:50;background:#ff3d71;color:#fff;font:700 12px system-ui;padding:4px 8px;border-radius:6px;pointer-events:none';
+  document.body.appendChild(tag);
+}
 let sim = new Sim(track, track.laps);
 let ghost = null;
 let pb = null;
@@ -403,7 +409,7 @@ async function onFinish() {
   const inputsData = packInputs(sim.inputRuns);
   const wait = new Promise((r) => setTimeout(r, 900));
   let res = null;
-  if (!isArchive && !account && onlineAvailable) {
+  if (!isArchive && !account && onlineAvailable && !track.slideTest) {
     // first finished run without an account: start a guest session so the time is posted (Driver-######)
     try {
       const g = await signInAsGuest();
@@ -413,9 +419,11 @@ async function onFinish() {
     }
   }
   try {
-    if (isArchive) res = await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData });
+    if (track.slideTest) {
+      // test physics (?slide=1 or ?slide=0 in the address): never saved, so it can't land on the real leaderboard
+    } else if (isArchive) res = await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData });
     else res = await backend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData, boosts: boostCount });
-    if (!isArchive && backend.kind === 'online') await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData });
+    if (!track.slideTest && !isArchive && backend.kind === 'online') await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData });
   } catch (err) {
     console.error('Could not save run', err);
   }
@@ -446,8 +454,15 @@ async function onFinish() {
     li.textContent = `Lap ${i + 1}   ${fmt(l)}`;
     ul.appendChild(li);
   });
+  if (track.slideTest) {
+    sub.textContent = `TEST: auto-slide ${track.slide ? 'ON' : 'OFF'}. Time not saved.`;
+    sub.className = 'sub bad';
+  }
   const cb = $('finish-coins');
-  if (isArchive) {
+  if (track.slideTest) {
+    cb.textContent = 'Test run: not posted and no Drift Coins.';
+    cb.classList.remove('hidden');
+  } else if (isArchive) {
     cb.textContent = 'Practice run on a past track: no Drift Coins and not posted.';
     cb.classList.remove('hidden');
   } else if (account && account.guest && res) {

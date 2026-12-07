@@ -7,6 +7,19 @@ export const TRACK_WIDTH = 160; // the original road width (days before WIDE_CUT
 export const WIDE_TRACK_WIDTH = 220; // wider road: easier to stay on, far fewer slow-downs on the grass
 export const WIDE_CUTOVER = '2026-12-04';
 export const SPACING = 20;
+// Auto-slide handling (see SLIDE in sim.js). IMPORTANT: days before this keep the old handling so past
+// leaderboards, ghosts and replays are unchanged. ?slide=1 / ?slide=0 in the address forces it on / off for
+// testing; a forced run is never submitted (main.js), so test laps can't land on the real leaderboard.
+export const SLIDE_CUTOVER = '2026-12-09';
+export function slideFor(dayKey) {
+  let force = null;
+  try {
+    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('slide') : null;
+    if (q === '1') force = true;
+    else if (q === '0') force = false;
+  } catch (_) { /* no address bar (tests, node) */ }
+  return { on: force === null ? dayKey >= SLIDE_CUTOVER : force, forced: force !== null && force !== (dayKey >= SLIDE_CUTOVER) };
+}
 const MIN_RADIUS = 165; // tightest corner allowed (px): tight enough to reward drifting, wide enough to stay driveable
 const WIDE_MIN_RADIUS = 195; // a wider road needs slightly wider corners so the inside edge never pinches
 
@@ -100,6 +113,9 @@ export function generateTrack(dayKey) {
   track.biome = cfg.biome;
   track.size = cfg.size;
   track.laps = cfg.v2 ? lapsForTrack(track.n) : 3;
+  const sl = slideFor(dayKey);
+  track.slide = sl.on;
+  track.slideTest = sl.forced;
   track.scenery = generateScenery(track);
   // hills: only new days on hilly biomes; everything else has no terrain and drives exactly as before
   const hills = hillsFor(dayKey, cfg.biome, cfg.v2);
