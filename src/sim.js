@@ -83,6 +83,9 @@ export const RALLY = {
   B: 5, // tyre stiffness
   C: 1.3, // after the peak the tyre keeps about 85% of its grip, so a slide can be held
   maxSteer: 0.52,
+  steerBuild: 2.2, // wheel angle per second while a key is held (full lock in about 0.45 s)
+  steerReturn: 4.5, // and when you let go
+  steerCross: 6, // and when you swing to the other side
   maxLock: 0.9, // most the front wheels can turn, counter-steer included
   steerFade: 380, // less steering lock as speed rises
   slideMinSpeed: 240,
@@ -99,8 +102,8 @@ export const RALLY = {
   handbrakeRear: 0.35,
   yawDamp: 1.6,
   axSmooth: 0.25,
-  driftEnter: 0.2, // rear tyre slip (rad) that counts as a drift
-  driftExit: 0.09,
+  driftEnter: 0.13, // rear tyre slip (rad) that counts as a drift
+  driftExit: 0.07,
   minSpeed: 100, // below this forward speed the old low-speed handling takes over (tyre maths is unreliable when crawling)
 };
 
@@ -422,7 +425,12 @@ export class Sim {
       // separate "drift" state: the tail goes when the rear tyres run out of grip, and you catch it with the steering.
       const R = RALLY;
       const target = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-      c.steer += (target - c.steer) * Math.min(1, DT * P.steerResponse);
+      // analog steering from the keys: holding a key winds the wheel on gradually (a tap is a small correction),
+      // letting go brings it back to centre, and the opposite key swings it across quickly
+      if (target === 0) c.steer += Math.sign(-c.steer) * Math.min(Math.abs(c.steer), R.steerReturn * DT);
+      else if (target * c.steer < 0) c.steer += target * R.steerCross * DT;
+      else c.steer += target * R.steerBuild * DT;
+      c.steer = Math.max(-1, Math.min(1, c.steer));
       cos = Math.cos(c.a);
       sin = Math.sin(c.a);
       vf = c.vx * cos + c.vy * sin;

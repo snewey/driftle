@@ -762,7 +762,7 @@ export class Renderer {
     } else {
       const fwd = c.vx * cos + c.vy * sin;
       let target = c.a;
-      if (speed > 60 && fwd > 0) target = c.a + wrap(Math.atan2(c.vy, c.vx) - c.a) * 0.45;
+      if (speed > 60 && fwd > 0) target = c.a + wrap(Math.atan2(c.vy, c.vx) - c.a) * (this.track.slide ? 0.62 : 0.45);
       this.yaw += wrap(target - this.yaw) * (1 - Math.exp(-7 * dt));
       const yc = Math.cos(this.yaw);
       const ys = Math.sin(this.yaw);
