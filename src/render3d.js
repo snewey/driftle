@@ -245,6 +245,39 @@ function skyTexture(theme) {
 // ---- geometry helpers ------------------------------------------------------
 
 /** A flat strip following the track between two lateral offsets. v runs along the track. */
+/** A vertical wall along the road at `off` from the centreline, from height y to y + h (slide days). */
+function wallStrip(track, off, y, h, texLen) {
+  const n = track.n;
+  const pos = new Float32Array((n + 1) * 6);
+  const uv = new Float32Array((n + 1) * 4);
+  const nor = new Float32Array((n + 1) * 6);
+  const idx = [];
+  const sgn = off < 0 ? -1 : 1;
+  for (let i = 0; i <= n; i++) {
+    const k = i % n;
+    const a = track.ang[k];
+    const nx = -Math.sin(a);
+    const nz = Math.cos(a);
+    const yy = y + (track.terrain ? track.terrain.elev[k] : 0);
+    const x = track.xs[k] + nx * off;
+    const z = track.ys[k] + nz * off;
+    const v = (i * track.spacing) / texLen;
+    pos.set([x, yy, z, x, yy + h, z], i * 6);
+    uv.set([0, v, 1, v], i * 4);
+    nor.set([-nx * sgn, 0, -nz * sgn, -nx * sgn, 0, -nz * sgn], i * 6);
+    if (i < n) {
+      const a0 = i * 2;
+      idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
 function ribbon(track, off0, off1, y, texLen) {
   const n = track.n;
   const pos = new Float32Array((n + 1) * 6);
@@ -464,6 +497,16 @@ export class Renderer {
       const k = new THREE.Mesh(ribbon(T, a, b, KERB_Y, kerbLen), kerbMat);
       k.receiveShadow = true;
       this.scene.add(k);
+    }
+
+    // slide days: walls along both edges (where the car bounces off and slows)
+    if (T.slide) {
+      const wallMat = new THREE.MeshLambertMaterial({ map: this.tex(kerbTexture()), side: THREE.DoubleSide, ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.25 } : {}) });
+      for (const off of [T.halfWidth + KERB_W + 6, -T.halfWidth - KERB_W - 6]) {
+        const w = new THREE.Mesh(wallStrip(T, off, 0.4, 16, 80), wallMat);
+        w.castShadow = false;
+        this.scene.add(w);
+      }
     }
 
     // start / finish line

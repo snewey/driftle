@@ -4,6 +4,7 @@ import { dayConfig, lapsForTrack, BIOMES } from './biomes.js';
 import { hillsFor, buildTerrain } from './terrain.js';
 
 export const TRACK_WIDTH = 160; // the original road width (days before WIDE_CUTOVER)
+export const SLIDE_TRACK_WIDTH = 280; // slide days: a roomier road, with walls at the edge
 export const WIDE_TRACK_WIDTH = 220; // wider road: easier to stay on, far fewer slow-downs on the grass
 export const WIDE_CUTOVER = '2026-12-04';
 export const SPACING = 20;
@@ -30,7 +31,8 @@ const WIDE_MIN_RADIUS = 195; // a wider road needs slightly wider corners so the
 // IMPORTANT: days before WIDE_CUTOVER keep the original road width, so past leaderboards, ghosts and replays are unchanged.
 // The preview build (VITE_PREVIEW=1, never the live game) widens every new-style day so it can be tested early.
 const FORCE_WIDE = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PREVIEW === '1';
-export function roadWidthFor(dayKey, v2) {
+export function roadWidthFor(dayKey, v2, slide = false) {
+  if (v2 && slide) return SLIDE_TRACK_WIDTH;
   return v2 && (dayKey >= WIDE_CUTOVER || FORCE_WIDE) ? WIDE_TRACK_WIDTH : TRACK_WIDTH;
 }
 
@@ -147,7 +149,7 @@ export function generateTrack(dayKey) {
   const cfg = dayConfig(dayKey);
   const sl = slideFor(dayKey);
   // slide-handling days (and test builds) also get twistier maps: fewer straights, more corners to drift
-  const track = buildTrack(dayKey, cfg.v2 ? cfg : null, roadWidthFor(dayKey, cfg.v2), !!sl.on && cfg.v2);
+  const track = buildTrack(dayKey, cfg.v2 ? cfg : null, roadWidthFor(dayKey, cfg.v2, !!sl.on), !!sl.on && cfg.v2);
   // days before the cutover are untouched: forest, 3 laps, original generator
   track.v2 = cfg.v2;
   track.biome = cfg.biome;

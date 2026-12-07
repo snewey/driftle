@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateTrack, minTurnRadius, roadWidthFor, TRACK_WIDTH, WIDE_TRACK_WIDTH, WIDE_CUTOVER } from '../src/track.js';
+import { generateTrack, minTurnRadius, roadWidthFor, SLIDE_CUTOVER, SLIDE_TRACK_WIDTH, TRACK_WIDTH, WIDE_TRACK_WIDTH, WIDE_CUTOVER } from '../src/track.js';
 
 const day = (i) => new Date(Date.UTC(2026, 11, 4 + i)).toISOString().slice(0, 10);
 
@@ -15,8 +15,9 @@ test('days from the cutover are wider', () => {
   assert.equal(WIDE_CUTOVER, '2026-12-04');
   for (let i = 0; i < 30; i++) {
     const t = generateTrack(day(i));
-    assert.equal(t.width, WIDE_TRACK_WIDTH);
-    assert.equal(t.halfWidth, WIDE_TRACK_WIDTH / 2);
+    const w = day(i) >= SLIDE_CUTOVER ? SLIDE_TRACK_WIDTH : WIDE_TRACK_WIDTH;
+    assert.equal(t.width, w);
+    assert.equal(t.halfWidth, w / 2);
   }
 });
 

@@ -43,6 +43,12 @@ export const PHYS = {
   kerb: 8,
 };
 
+// Slide days have a wall at the edge of the kerb. Hitting it bounces you back and costs speed.
+const WALL_OFFSET = 14 + 6;
+const WALL_BOUNCE = 0.15;
+const WALL_SCRAPE = 0.004; // per tick while touching the wall (about 40% a second)
+const WALL_HIT = 0.25;
+
 // "Auto-slide" handling (from SLIDE_CUTOVER on, see track.js): no button needed. Steer hard at speed with the
 // throttle down and the car breaks into a slide by itself; how deep it goes follows how hard you steer, lifting
 // off the throttle makes the tyres bite again, and braking grips it up. Days before the cutover are untouched.
@@ -62,7 +68,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 0.85, slipDrag: 0.4, kick: 0.26, kickTime: 0.32, liftKeep: 0.2, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.26, kickTime: 0.32, liftKeep: 0.2, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -531,6 +537,33 @@ export class Sim {
       this.respawns++;
       this.events.push({ type: 'respawn' });
       return;
+    }
+    if (this.slide && loc.dist > t.halfWidth + WALL_OFFSET) {
+      // wall: push the car back inside, bounce a little and scrub speed
+      const j = loc.j;
+      const j2 = (j + 1) % t.n;
+      const px = t.xs[j] + (t.xs[j2] - t.xs[j]) * loc.t;
+      const py = t.ys[j] + (t.ys[j2] - t.ys[j]) * loc.t;
+      const nx = (c.x - px) / loc.dist;
+      const ny = (c.y - py) / loc.dist;
+      const lim = t.halfWidth + WALL_OFFSET;
+      c.x = px + nx * lim;
+      c.y = py + ny * lim;
+      const vn = c.vx * nx + c.vy * ny;
+      const sp0 = Math.hypot(c.vx, c.vy);
+      if (vn > 0) {
+        c.vx -= (1 + WALL_BOUNCE) * vn * nx;
+        c.vy -= (1 + WALL_BOUNCE) * vn * ny;
+      }
+      // scraping along the wall bleeds speed too, harder for a bigger hit
+      const hit = Math.min(1, Math.max(0, vn) / 400);
+      const keep = 1 - (WALL_SCRAPE + WALL_HIT * hit);
+      c.vx *= keep;
+      c.vy *= keep;
+      c.charge = 0;
+      if (sp0 > 120 && this.tick - (this.lastWall || -999) > 30) this.events.push({ type: 'crash', impact: Math.max(0, vn) });
+      this.lastWall = this.tick;
+      loc.dist = lim;
     }
     this.idx = loc.j;
     this.dist = loc.dist;
