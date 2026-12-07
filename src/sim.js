@@ -10,7 +10,7 @@ export const ANG_SCALE = 1000;
 export const PHYS = {
   maxSpeed: 780,
   accel: 560,
-  brake: 1300,
+  brake: 520,
   reverseAccel: 360,
   reverseMax: 220,
   drag: 0.12,
@@ -73,29 +73,35 @@ export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlid
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
 export const RALLY = {
-  G: 1000, // total grip (px/s^2) on the road
+  G: 1250, // total grip (px/s^2) on the road
   offRoadGrip: 0.6,
+  rearMu: 0.65, // rear tyres grip relative to the front: below 1 the tail lets go first (oversteer)
   a: 17, // centre of gravity to the front axle
   b: 17, // and to the rear axle
   kz: 19, // how hard the car is to rotate
-  hL: 0.28, // weight transfer
-  B: 6, // tyre stiffness
-  C: 1.35, // after the peak the tyre keeps about 85% of its grip, so a slide can be held
+  hL: 0.15, // weight transfer
+  B: 5, // tyre stiffness
+  C: 1.3, // after the peak the tyre keeps about 85% of its grip, so a slide can be held
   maxSteer: 0.52,
+  maxLock: 0.9, // most the front wheels can turn, counter-steer included
   steerFade: 380, // less steering lock as speed rises
   slideMinSpeed: 240,
   slideRamp: 260,
-  slideAngle: 0.7, // slip angle (rad) the steering asks for at full lock on the throttle
-  cs: 1.4, // automatic counter-steer strength
-  powerSlip: 0.5, // how much steering on the throttle unloads the rear tyres
+  slideAngle: 0, // slip angle (rad) the steering asks for at full lock on the throttle
+  cs: 0.6, // automatic counter-steer strength for small slides
+  csHigh: 2.4, // and for big ones
+  csKnee: 0.6, // slide angle (rad) where it reaches the strong value
+  powerSlip: 0, // how much steering on the throttle unloads the rear tyres
   slipFloor: 120,
-  brakeFront: 0.6,
-  handbrakeRear: 0.22,
-  yawDamp: 0.6,
+  brake: 600, // brake force (px/s^2), much lighter than the old handling
+  coast: 90,
+  brakeFront: 0.7,
+  handbrakeRear: 0.35,
+  yawDamp: 1.6,
   axSmooth: 0.25,
   driftEnter: 0.2, // rear tyre slip (rad) that counts as a drift
   driftExit: 0.09,
-  minSpeed: 30,
+  minSpeed: 100, // below this forward speed the old low-speed handling takes over (tyre maths is unreliable when crawling)
 };
 
 import { cellKey } from './scenery.js';
@@ -433,8 +439,11 @@ export class Sim {
       const powerOn = inp.throttle && !inp.brake && v > R.slideMinSpeed;
       const sf = powerOn ? Math.min(1, (v - R.slideMinSpeed) / R.slideRamp) : 0;
       const want = -c.steer * R.slideAngle * sf;
-      delta += R.cs * (Math.atan2(vl, vfe) - want);
-      delta = Math.max(-0.75, Math.min(0.75, delta));
+      const bv = Math.atan2(vl, vfe);
+      // counter-steer: gentle while the slide is small (so the tail can swing), strong once it gets big (so it can't spin)
+      const kk = Math.min(1, (bv * bv) / (R.csKnee * R.csKnee));
+      delta += (R.cs + (R.csHigh - R.cs) * kk) * (bv - want);
+      delta = Math.max(-R.maxLock, Math.min(R.maxLock, delta));
       const alphaF = frontDir - delta;
       const alphaR = Math.atan2(vl - R.b * c.r, vfe);
       // tyre loads: acceleration loads the rear, braking loads the front
@@ -442,7 +451,7 @@ export class Sim {
       const n0f = (R.G * R.b) / L2;
       const n0r = (R.G * R.a) / L2;
       const nf = Math.max(0.3 * n0f, n0f - R.hL * c.ax) * mu;
-      const nr = Math.max(0.3 * n0r, n0r + R.hL * c.ax) * mu * (1 - R.powerSlip * Math.abs(c.steer) * sf);
+      const nr = Math.max(0.3 * n0r, n0r + R.hL * c.ax) * mu * R.rearMu * (1 - R.powerSlip * Math.abs(c.steer) * sf);
       // longitudinal forces: engine on the rear axle, brakes on both
       const boosting = c.boostT > 0;
       const maxV = P.maxSpeed * (boosting ? P.boostSpeedMul : 1);
@@ -450,9 +459,9 @@ export class Sim {
       let fxf = 0;
       if (inp.throttle && !inp.brake) fxr = P.accel * (boosting ? P.boostAccelMul : 1) * Math.max(0, 1 - Math.max(vf, 0) / maxV);
       else if (inp.brake) {
-        fxf = -P.brake * R.brakeFront;
-        fxr = -P.brake * (1 - R.brakeFront);
-      } else fxr = -P.coast;
+        fxf = -R.brake * R.brakeFront;
+        fxr = -R.brake * (1 - R.brakeFront);
+      } else fxr = -R.coast;
       if (inp.handbrake) fxr -= vf * P.handbrakeDrag * 4;
       const capF = nf;
       const capR = nr * (inp.handbrake ? 1 : 1);
@@ -487,14 +496,9 @@ export class Sim {
         c.drifting = false;
       }
       if (wasDrifting && !c.drifting) {
-        if (c.charge >= P.minCharge && onRoad) {
-          c.boostT = Math.min(P.maxBoostTime, 0.5 + c.charge * 0.55);
-          vf += P.boostImpulse * Math.min(1, c.charge / P.maxCharge);
-          this.events.push({ type: 'boost', power: c.charge });
-        }
-        c.charge = 0;
+        c.charge = 0; // no drift boost in the slide handling
       }
-      if (c.drifting && onRoad) c.charge = Math.min(P.maxCharge, c.charge + DT * (0.5 + slip * 1.5));
+      if (c.drifting && onRoad && !this.slide) c.charge = Math.min(P.maxCharge, c.charge + DT * (0.5 + slip * 1.5));
       if (t.terrain) vf -= GRAVITY * t.terrain.grade[this.idx] * Math.cos(c.a - t.ang[this.idx]) * DT;
     }
     // ---- grass ----------------------------------------------------------

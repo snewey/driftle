@@ -15,7 +15,7 @@ export const SLIDE_CUTOVER = '2026-12-09';
 export function slideFor(dayKey) {
   // mode: false (old handling), 'slide' (kinematic auto-slide) or 'rally' (tyre-model rally handling)
   let force = null;
-  const norm = (v) => (v === 'rally' ? 'rally' : v === true || v === '1' || v === 'slide' ? 'slide' : v === false || v === '0' ? false : null);
+  const norm = (v) => (v === 'rally' || v === 'tyre' ? v : v === true || v === '1' || v === 'slide' ? 'slide' : v === false || v === '0' ? false : null);
   try {
     const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('slide') : null;
     force = norm(q);
