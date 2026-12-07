@@ -23,6 +23,7 @@ export function slideFor(dayKey) {
   const def = dayKey >= SLIDE_CUTOVER ? 'slide' : false;
   return { on: force === null ? def : force, forced: force !== null && force !== def };
 }
+const WIG = 0.7; // strength of the extra wiggles on twisty days
 const MIN_RADIUS = 165; // tightest corner allowed (px): tight enough to reward drifting, wide enough to stay driveable
 const WIDE_MIN_RADIUS = 195; // a wider road needs slightly wider corners so the inside edge never pinches
 
@@ -97,6 +98,40 @@ function resample(dx, dy, spacing) {
   return { xs, ys, spacing: step };
 }
 
+/** Local smoothing: only the corners tighter than the limit are eased, so the rest of the wiggly road stays as drawn. */
+function relaxTightSpots(path, minRadius) {
+  const n = path.xs.length;
+  let xs = Float64Array.from(path.xs);
+  let ys = Float64Array.from(path.ys);
+  let nx = new Float64Array(n);
+  let ny = new Float64Array(n);
+  const lim = minRadius * 1.03;
+  for (let it = 0; it < 400; it++) {
+    nx.set(xs);
+    ny.set(ys);
+    let bad = 0;
+    for (let i = 0; i < n; i++) {
+      const a = (i - 2 + n) % n, b = (i + 2) % n;
+      const ab = Math.hypot(xs[i] - xs[a], ys[i] - ys[a]);
+      const bc = Math.hypot(xs[b] - xs[i], ys[b] - ys[i]);
+      const ca = Math.hypot(xs[a] - xs[b], ys[a] - ys[b]);
+      const cross = Math.abs((xs[i] - xs[a]) * (ys[b] - ys[a]) - (ys[i] - ys[a]) * (xs[b] - xs[a]));
+      if (cross > 1e-6 && (ab * bc * ca) / (2 * cross) >= lim) continue;
+      bad++;
+      for (let k = -6; k <= 6; k++) {
+        const j = (i + k + n) % n;
+        const l = (j - 3 + n) % n, m = (j + 3) % n;
+        nx[j] = xs[j] * 0.5 + (xs[l] + xs[m]) * 0.25;
+        ny[j] = ys[j] * 0.5 + (ys[l] + ys[m]) * 0.25;
+      }
+    }
+    if (!bad) break;
+    [xs, nx] = [nx, xs];
+    [ys, ny] = [ny, ys];
+  }
+  return resample(Array.from(xs), Array.from(ys), SPACING);
+}
+
 function wrapAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -110,13 +145,14 @@ function wrapAngle(a) {
  */
 export function generateTrack(dayKey) {
   const cfg = dayConfig(dayKey);
-  const track = buildTrack(dayKey, cfg.v2 ? cfg : null, roadWidthFor(dayKey, cfg.v2));
+  const sl = slideFor(dayKey);
+  // slide-handling days (and test builds) also get twistier maps: fewer straights, more corners to drift
+  const track = buildTrack(dayKey, cfg.v2 ? cfg : null, roadWidthFor(dayKey, cfg.v2), !!sl.on && cfg.v2);
   // days before the cutover are untouched: forest, 3 laps, original generator
   track.v2 = cfg.v2;
   track.biome = cfg.biome;
   track.size = cfg.size;
   track.laps = cfg.v2 ? lapsForTrack(track.n) : 3;
-  const sl = slideFor(dayKey);
   track.slide = sl.on;
   track.slideTest = sl.forced;
   track.scenery = generateScenery(track);
@@ -126,7 +162,7 @@ export function generateTrack(dayKey) {
   return track;
 }
 
-function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH) {
+function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH, twisty = false) {
   const minRadius = roadWidth > TRACK_WIDTH ? WIDE_MIN_RADIUS : MIN_RADIUS;
   const rng = mulberry32(hashString((cfg ? 'driftle2:' : 'driftle:') + dayKey));
   const dir = rng() < 0.5 ? 1 : -1;
@@ -138,12 +174,19 @@ function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH) {
   for (let k = 2; k <= kmax; k++) {
     harmonics.push({ k, amp: (0.45 / k) * (0.5 + rng()), phase: rng() * Math.PI * 2 });
   }
+  // twisty days: extra small, fast wiggles that are NOT scaled back, so straights get bends in them
+  const wig = [];
+  if (twisty) for (let k = kmax + 2; k <= kmax + 9; k++) wig.push({ k, amp: (WIG / k) * (0.6 + 0.8 * rng()), phase: rng() * Math.PI * 2 });
   const adj = cfg && BIOMES[cfg.biome].adjectives ? BIOMES[cfg.biome].adjectives : ADJECTIVES;
   const nou = cfg && BIOMES[cfg.biome].nouns ? BIOMES[cfg.biome].nouns : NOUNS;
   const name = `${adj[Math.floor(rng() * adj.length)]} ${nou[Math.floor(rng() * nou.length)]}`;
 
   let best = null;
-  for (let scale = 1; scale >= 0.19; scale -= 0.1) {
+  const tries = [];
+  if (twisty) tries.push([1, 1], [1, 0.65], [1, 0.4]);
+  for (let sc = 1; sc >= 0.19; sc -= twisty ? 0.27 : 0.1) tries.push([sc, twisty ? 1 : 0]);
+  if (twisty) for (let sc = 1; sc >= 0.19; sc -= 0.1) tries.push([sc, 0]); // last resort: the plain shape
+  for (const [scale, wf] of tries) {
     const M = 2400;
     const dx = [];
     const dy = [];
@@ -151,12 +194,14 @@ function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH) {
       const th = (i / M) * Math.PI * 2;
       let r = 1;
       for (const h of harmonics) r += scale * h.amp * Math.sin(h.k * th + h.phase);
+      for (const h of wig) r += wf * h.amp * Math.sin(h.k * th + h.phase);
       r = Math.min(1.35, Math.max(0.55, r));
       const ang = dir * th;
       dx.push(Math.cos(ang) * rx * r);
       dy.push(Math.sin(ang) * ry * r);
     }
     best = resample(dx, dy, SPACING);
+    if (twisty) best = relaxTightSpots(best, minRadius);
     if (minTurnRadius(best.xs, best.ys) >= minRadius) break;
   }
 

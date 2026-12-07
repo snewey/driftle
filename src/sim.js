@@ -62,7 +62,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, enterSteer: 0.5, gripSlide: 1.6, maxAngle: 0.95, hold: 2.6, yawGain: 0.7, slipDrag: 1.0, kick: 0.45, kickTime: 0.25, liftKeep: 0.3 };
+export const SLIDE_RALLY = { ...SLIDE, enterSteer: 0.5, gripSlide: 1.6, maxAngle: 0.95, hold: 2.0, yawGain: 0.7, slipDrag: 1.0, kick: 0.3, kickTime: 0.45, liftKeep: 0.3, steerResponse: 4.2, gripLoose: 6, gripRecover: 3.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -286,7 +286,7 @@ export class Sim {
       const speed0 = Math.hypot(c.vx, c.vy);
 
       const target = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-      c.steer += (target - c.steer) * Math.min(1, DT * P.steerResponse);
+      c.steer += (target - c.steer) * Math.min(1, DT * (this.slide === 'rally' ? SLIDE_RALLY.steerResponse : P.steerResponse));
       const lowSpeed = Math.min(1, speed0 / P.steerFullSpeed);
       const highSpeed = 1 - P.highSpeedSteerLoss * Math.min(1, speed0 / P.maxSpeed);
       const rallyFeel = this.slide === 'rally';
@@ -380,6 +380,12 @@ export class Sim {
       let grip = c.drifting ? P.gripDrift : P.gripNormal;
       if (autoSlide && c.drifting) grip = inp.brake ? Q.gripBrake : inp.throttle ? Q.gripSlide : Q.gripLift;
       if (inp.handbrake) grip = P.gripHandbrake;
+      if (rallyFeel) {
+        // ease the tyres between grip and slide instead of snapping: no jolt when a slide starts or ends
+        if (c.gripS === undefined) c.gripS = grip;
+        c.gripS += (grip - c.gripS) * Math.min(1, DT * (grip > c.gripS ? Q.gripRecover : Q.gripLoose));
+        grip = c.gripS;
+      }
       if (vf >= 0 && Math.hypot(vf, vl) > 30) {
         const b = Math.atan2(vl, vf);
         const s = Math.hypot(vf, vl);
