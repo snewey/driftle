@@ -62,7 +62,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, enterSteer: 0.5, gripSlide: 1.6, maxAngle: 0.95, hold: 2.0, yawGain: 0.7, slipDrag: 1.0, kick: 0.3, kickTime: 0.45, liftKeep: 0.3, steerResponse: 4.2, gripLoose: 6, gripRecover: 3.5 };
+export const SLIDE_RALLY = { ...SLIDE, enterSteer: 0.5, gripSlide: 1.6, maxAngle: 0.95, hold: 2.0, yawGain: 0.7, slipDrag: 1.0, kick: 0.3, kickTime: 0.45, liftKeep: 0.3, brake: 560, brakeRamp: 0.35, gripBrake: 4.5, steerResponse: 4.2, gripLoose: 6, gripRecover: 3.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -360,12 +360,20 @@ export class Sim {
       const boosting = c.boostT > 0;
       const maxV = P.maxSpeed * (boosting ? P.boostSpeedMul : 1);
       if (inp.throttle && !inp.brake) {
+        c.brakeP = 0;
         const k = Math.max(0, 1 - Math.max(vf, 0) / maxV);
         vf += P.accel * (boosting ? P.boostAccelMul : 1) * k * DT;
       } else if (inp.brake) {
-        if (vf > 15) vf = Math.max(0, vf - P.brake * DT);
+        // rally feel: a progressive, lighter brake (it builds up over a moment instead of slamming on)
+        let bk = P.brake;
+        if (rallyFeel) {
+          c.brakeP = Math.min(1, (c.brakeP || 0) + DT / Q.brakeRamp);
+          bk = Q.brake * (0.35 + 0.65 * c.brakeP);
+        }
+        if (vf > 15) vf = Math.max(0, vf - bk * DT);
         else vf = Math.max(-P.reverseMax, vf - P.reverseAccel * DT);
       } else {
+        c.brakeP = 0;
         const co = P.coast * DT;
         vf = Math.abs(vf) <= co ? 0 : vf - Math.sign(vf) * co;
       }
