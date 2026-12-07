@@ -62,7 +62,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, enterSteer: 0.5, gripSlide: 1.6, maxAngle: 0.95, hold: 2.0, yawGain: 0.7, slipDrag: 1.0, kick: 0.3, kickTime: 0.45, liftKeep: 0.3, brake: 560, brakeRamp: 0.35, gripBrake: 4.5, steerResponse: 4.2, gripLoose: 6, gripRecover: 3.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 260, enterSteer: 0.4, gripSlide: 2.2, maxAngle: 0.62, hold: 1.6, yawGain: 0.8, slipDrag: 0.55, kick: 0.18, kickTime: 0.5, liftKeep: 0.3, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 4.2, gripLoose: 6, gripRecover: 3.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -306,7 +306,7 @@ export class Sim {
       if (autoSlide && c.drifting && !inp.handbrake && dir > 0) {
         // settle toward the slip angle the steering asks for: more lock = deeper slide, centred = straightens out
         let want = -c.steer * Q.maxAngle * (0.4 + 0.6 * Math.min(1, speed0 / P.maxSpeed));
-        if (rallyFeel && !inp.throttle) want *= Q.liftKeep; // ease off the gas and the tail comes back
+        if (rallyFeel && !inp.throttle) want *= inp.brake ? Q.brakeKeep : Q.liftKeep; // ease off the gas and the tail comes back
         c.a += Q.hold * (c.beta - want) * DT;
       }
       if (inp.handbrake && speed0 > 150) c.a += c.steer * P.handbrakeYaw * DT;
@@ -324,7 +324,7 @@ export class Sim {
       // ---- drift state and boost -----------------------------------------
       const wasDrifting = c.drifting;
       // breaks into a slide on the throttle, or by lifting off mid-corner (the tail comes round either way)
-      const kick = autoSlide && !inp.brake && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
+      const kick = autoSlide && (rallyFeel || !inp.brake) && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
       if (!c.drifting) {
         if (
           sp > P.driftMinSpeed &&
