@@ -342,14 +342,14 @@ export class Sim {
         c.drifting = false;
       }
       if (wasDrifting && !c.drifting) {
-        if (c.charge >= P.minCharge && onRoad) {
+        if (!this.slide && c.charge >= P.minCharge && onRoad) {
           c.boostT = Math.min(P.maxBoostTime, 0.5 + c.charge * 0.55);
           vf += P.boostImpulse * Math.min(1, c.charge / P.maxCharge);
           this.events.push({ type: 'boost', power: c.charge });
         }
         c.charge = 0;
       }
-      if (c.drifting && onRoad) {
+      if (c.drifting && onRoad && !this.slide) {
         c.charge = Math.min(P.maxCharge, c.charge + DT * (0.5 + slip * 1.5));
       }
 

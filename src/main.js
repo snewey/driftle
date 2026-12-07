@@ -44,6 +44,12 @@ const renderer = new Renderer($('game'), track);
 const miniMap = makeMinimap(track, 220, 160);
 const previewMap = makeMinimap(track, 360, 240);
 
+if (track.slide) {
+  // no drift boost in the slide handling: hide the charge bar
+  const st = document.createElement('style');
+  st.textContent = '.hud-tr .bar, .hud-tr .small { display: none !important; }';
+  document.head.appendChild(st);
+}
 if (track.slideTest) {
   const tag = document.createElement('div');
   tag.textContent = `TEST: auto-slide ${track.slide ? 'ON' : 'OFF'} (times not saved)`;
