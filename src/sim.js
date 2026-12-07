@@ -62,7 +62,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 260, enterSteer: 0.4, gripSlide: 2.2, maxAngle: 0.62, hold: 1.6, yawGain: 0.8, slipDrag: 0.55, kick: 0.18, kickTime: 0.5, liftKeep: 0.3, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 4.2, gripLoose: 6, gripRecover: 3.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 0.85, slipDrag: 0.4, kick: 0.26, kickTime: 0.32, liftKeep: 0.2, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
