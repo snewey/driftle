@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeEnvironment } from './env.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hashString, mulberry32 } from './rng.js';
 import { PHYS } from './sim.js';
@@ -62,23 +63,69 @@ function makeCanvas(w, h) {
 // ---- procedural textures ---------------------------------------------------
 
 function asphaltTexture() {
-  const c = makeCanvas(256, 512);
+  const W = 1024;
+  const H = 1024;
+  const c = makeCanvas(W, H);
   const g = c.getContext('2d');
   const r = mulberry32(11);
-  g.fillStyle = '#3b3e46';
-  g.fillRect(0, 0, 256, 512);
-  for (let i = 0; i < 9000; i++) {
-    g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.14)';
-    g.fillRect(r() * 256, r() * 512, 1 + r() * 2, 1 + r() * 2);
+  // fine grain: every pixel a little lighter or darker, like tarmac seen up close
+  const img = g.createImageData(W, H);
+  for (let i = 0; i < W * H; i++) {
+    const n = 52 + (r() - 0.5) * 22 + (r() < 0.04 ? 20 + r() * 26 : 0) + (r() < 0.05 ? -14 : 0);
+    img.data[i * 4] = n;
+    img.data[i * 4 + 1] = n + 1;
+    img.data[i * 4 + 2] = n + 5;
+    img.data[i * 4 + 3] = 255;
   }
-  g.fillStyle = 'rgba(0,0,0,.12)'; // darker rubbered-in wheel lines
-  g.fillRect(256 * 0.27, 0, 256 * 0.13, 512);
-  g.fillRect(256 * 0.6, 0, 256 * 0.13, 512);
-  g.fillStyle = '#ececec'; // edge lines
-  g.fillRect(256 * 0.03, 0, 256 * 0.022, 512);
-  g.fillRect(256 * 0.948, 0, 256 * 0.022, 512);
-  g.fillStyle = 'rgba(255,255,255,.85)'; // centre dashes
-  g.fillRect(256 * 0.49, 0, 256 * 0.022, 190);
+  g.putImageData(img, 0, 0);
+  // large, soft patches (repairs, wear, oil)
+  for (let i = 0; i < 26; i++) {
+    const x = r() * W;
+    const y = r() * H;
+    const rad = 60 + r() * 150;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, r() < 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.14)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  // hairline cracks
+  g.strokeStyle = 'rgba(10,10,12,.35)';
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 14; i++) {
+    let x = r() * W;
+    let y = r() * H;
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let k = 0; k < 9; k++) {
+      x += (r() - 0.5) * 40;
+      y += 10 + r() * 28;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // rubbered-in wheel lines
+  for (const [a, w] of [[0.27, 0.13], [0.6, 0.13]]) {
+    const gr = g.createLinearGradient(W * a, 0, W * (a + w), 0);
+    gr.addColorStop(0, 'rgba(0,0,0,0)');
+    gr.addColorStop(0.5, 'rgba(0,0,0,.22)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(W * a, 0, W * w, H);
+  }
+  // painted lines, slightly worn: a few chips taken out of the paint
+  const paint = (x, y, w, h, col) => {
+    g.fillStyle = col;
+    g.fillRect(x, y, w, h);
+  };
+  paint(W * 0.03, 0, W * 0.022, H, '#d9dadc');
+  paint(W * 0.948, 0, W * 0.022, H, '#d9dadc');
+  paint(W * 0.49, 0, W * 0.022, H * 0.371, 'rgba(235,235,235,.92)');
+  for (let i = 0; i < 700; i++) {
+    g.fillStyle = 'rgba(52,53,58,.55)';
+    const lane = r() < 0.5 ? 0.03 : r() < 0.5 ? 0.948 : 0.49;
+    g.fillRect(W * lane + r() * W * 0.022, r() * H, 1 + r() * 2.5, 1 + r() * 4);
+  }
   return c;
 }
 
@@ -329,7 +376,9 @@ export class Renderer {
 
     const gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     gl.shadowMap.enabled = true;
-    gl.shadowMap.type = THREE.PCFShadowMap;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = 1.12;
     this.gl = gl;
     this.aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
 
@@ -343,6 +392,10 @@ export class Renderer {
     this.camBase = 0;
     this.buildSky();
     this.buildLights();
+    {
+      const th = this.theme;
+      this.scene.environment = makeEnvironment(gl, { sky: th.hemiSky, horizon: th.horizon, ground: th.hemiGround, sun: th.sun, sunEl: th.sunEl ?? 40, sunAz: th.sunAz ?? 60, intensity: 0.85 });
+    }
     this.buildGround();
     this.buildRoad();
     this.buildScenery();
@@ -487,7 +540,7 @@ export class Renderer {
 
     const road = new THREE.Mesh(
       ribbon(T, -T.halfWidth, T.halfWidth, ROAD_Y, roadLen),
-      new THREE.MeshLambertMaterial({ map: this.tex(asphaltTexture()), ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.3 } : {}) }),
+      new THREE.MeshStandardMaterial({ map: this.tex(asphaltTexture()), roughness: 0.9, metalness: 0, envMapIntensity: 0.35, ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.3 } : {}) }),
     );
     road.receiveShadow = true;
     this.scene.add(road);

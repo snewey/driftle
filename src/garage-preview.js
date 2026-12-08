@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeEnvironment } from './env.js';
 import { buildCar, DECAL_CELLS } from './car.js';
 
 // The camera spots for drawing on the car. angle = how the car is turned (0 shows its right side).
@@ -17,8 +18,11 @@ export class GaragePreview {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.gl.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
+  this.gl.toneMapping = THREE.ACESFilmicToneMapping;
+  this.gl.toneMappingExposure = 1.05;
     this.scene = new THREE.Scene();
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.15));
+    this.scene.environment = makeEnvironment(this.gl, { sky: '#9bbbe6', horizon: '#e4e8ee', ground: '#3c4048', sunEl: 45, sunAz: 300, intensity: 0.9 });
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(-60, 110, 90);
     this.scene.add(sun);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeEnvironment } from './env.js';
 import { buildCar } from './car.js';
 import { cleanLoadout } from './catalog.js';
 
@@ -15,8 +16,11 @@ function setup() {
   gl.setPixelRatio(1);
   gl.setSize(120, 64, false);
   gl.outputColorSpace = THREE.SRGBColorSpace;
+  gl.toneMapping = THREE.ACESFilmicToneMapping;
+  gl.toneMappingExposure = 1.05;
   scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2));
+    scene.environment = makeEnvironment(gl, { sky: '#9bbbe6', horizon: '#e4e8ee', ground: '#3c4048', sunEl: 45, sunAz: 300, intensity: 0.9 });
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(-60, 110, 90);
   scene.add(sun);
