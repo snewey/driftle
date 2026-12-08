@@ -1,3 +1,4 @@
+import { makeDriftScore } from './driftscore.js';
 import './style.css';
 import { mountPicker } from './preview-picker.js';
 import { inject } from '@vercel/analytics';
@@ -56,6 +57,7 @@ if (track.slideTest) {
   tag.style.cssText = 'position:fixed;left:8px;top:8px;z-index:50;background:#ff3d71;color:#fff;font:700 12px system-ui;padding:4px 8px;border-radius:6px;pointer-events:none';
   document.body.appendChild(tag);
 }
+const driftScore = track.slide ? makeDriftScore(document.body) : null;
 let sim = new Sim(track, track.laps);
 let ghost = null;
 let pb = null;
@@ -341,6 +343,7 @@ async function startRace() {
     $('name-input').value = getSavedName();
   } else $('name-input').value = account.name;
   sim = new Sim(track, track.laps);
+  if (driftScore) driftScore.reset();
   renderer.reset(sim);
   ghost = null;
   boostCount = 0;
@@ -374,6 +377,7 @@ function toMenu() {
   showMyCar();
   show('replay', false);
   sim = new Sim(track, track.laps);
+  if (driftScore) driftScore.reset();
   renderer.reset(sim);
   ghost = null;
   show('hud', false);
@@ -392,6 +396,7 @@ function handleEvents() {
       audio.boost();
     } else if (e.type === 'crash') {
       audio.crash(e.impact);
+      if (driftScore) driftScore.crash();
       renderer.kick(Math.min(1, e.impact / 500));
       setBanner('CRASH', 700);
     }
@@ -500,6 +505,7 @@ function updateHud(ghostPose) {
   $('hud-time').textContent = fmt(racing ? (sim.finishTime ?? sim.time) * 1000 : 0);
   $('hud-lap').textContent = `LAP ${Math.min(track.laps, sim.lapsDone + 1)}/${track.laps}`;
   $('hud-speed').textContent = String(Math.round(Math.hypot(c.vx, c.vy) * 0.3));
+  if (driftScore) driftScore.update(c, sim.time, state === 'racing');
   const fill = $('boost-fill');
   fill.style.width = `${Math.min(1, c.charge / PHYS.maxCharge) * 100}%`;
   fill.classList.toggle('ready', c.charge >= PHYS.minCharge);
