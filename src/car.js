@@ -309,14 +309,37 @@ const BODIES = {
     return { deckY: 15, spoilerX: -26, span: 32, tailX: -28, pipeY: 8, halfW: 14 };
   },
   car_coupe(k) {
-    k.shell({ L: 58, W: 28, y0: 2.6, y1: 13, noseDrop: 1.2 });
-    k.glass(18, 6, 21, -7, 16, 0);
+    // rear-engined sports coupe: short sloping nose, round headlamps, long fastback roof, ducktail
+    k.shell({ L: 58, W: 28, y0: 2.6, y1: 13.8, noseDrop: 3.6, tailDrop: 2.4, tapF: 4.2, tapR: 1.4, crown: 1.5 });
+    k.glass(23, 6.4, 21, -4.5, 16.9, 0, { topCut: 11, shift: -2.4 });
     k.dark(2.6, 2.4, 24, 29, 4.2, 0);
     k.dark(2.6, 2.4, 24, -29, 4.2, 0);
-    k.basic(0xfff2b0, 1.5, 2.5, 6, 29.4, 10.5, 9);
-    k.basic(0xfff2b0, 1.5, 2.5, 6, 29.4, 10.5, -9);
-    k.basic(0xff2b2b, 1.2, 2, 24, -29.6, 11, 0);
-    return { deckY: 13, spoilerX: -27, span: 30, tailX: -29, pipeY: 7.4, halfW: 14 };
+    k.lamp(2.9, 28.6, 11.2, 9.2);
+    k.lamp(2.9, 28.6, 11.2, -9.2);
+    k.basic(0xff2b2b, 1.2, 1.6, 22, -29.4, 11.4, 0);
+    // racing roundels on the doors
+    if (!k.ghost) {
+      const c = makeCanvas(64, 64);
+      const g = c.getContext('2d');
+      g.fillStyle = '#f4f1ea';
+      g.beginPath();
+      g.arc(32, 32, 30, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#16181c';
+      g.font = 'bold 34px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('21', 32, 35);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      for (const sd of [-1, 1]) {
+        const d = new THREE.Mesh(new THREE.CircleGeometry(3.4, 24), new THREE.MeshBasicMaterial({ map: t, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+        d.position.set(-1, 9.4, sd * 14.15);
+        if (sd < 0) d.rotation.y = Math.PI;
+        k.body.add(d);
+      }
+    }
+    return { deckY: 13, spoilerX: -27, span: 28, tailX: -29, pipeY: 7.4, halfW: 14 };
   },
   car_muscle(k) {
     k.shell({ L: 58, W: 30, y0: 2.6, y1: 16, noseDrop: 1.4 });
@@ -515,18 +538,33 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
     },
     dark: (w, h, d, x, y, z) => k.box(darkMat, w, h, d, x, y, z, 0.8),
     // the cabin glass is a tapered shape: raked windscreen and rear window, sides that lean in
-    glass(w, h, d, x, y, z) {
-      const geo = taperedHull(w + 5, Math.max(6, w - 6), d + 0.5, Math.max(8, d - 5), h, -1.2);
+    glass(w, h, d, x, y, z, opt = {}) {
+      const lt = Math.max(6, w - (opt.topCut ?? 6));
+      const wt = Math.max(8, d - 5);
+      const sh = opt.shift ?? -1.2;
+      const geo = taperedHull(w + 5, lt, d + 0.5, wt, h, sh);
       k.cab = { x, y, w, h, d };
       // painted roof that sits on the top of the glass
-      const lt = Math.max(6, w - 6);
-      const wt = Math.max(8, d - 5);
-      k.paint(lt + 1.4, 1.5, wt + 1.2, x - 1.2, y + h / 2 + 0.2, z);
+      k.paint(lt + 1.4, 1.5, wt + 1.2, x + sh, y + h / 2 + 0.2, z);
       const m = new THREE.Mesh(geo, glassMat);
       m.position.set(x, y - h / 2, z);
       m.castShadow = !ghost;
       body.add(m);
       return m;
+    },
+    // round headlamp: chrome ring with a lit lens
+    lamp(r, x, y, z) {
+      if (ghost) return;
+      const ringGeo = new THREE.CylinderGeometry(r, r, 1.4, 20);
+      ringGeo.rotateZ(Math.PI / 2);
+      const ring = new THREE.Mesh(ringGeo, chromeMat);
+      ring.position.set(x, y, z);
+      body.add(ring);
+      const lensGeo = new THREE.CylinderGeometry(r * 0.82, r * 0.82, 1.5, 20);
+      lensGeo.rotateZ(Math.PI / 2);
+      const lens = new THREE.Mesh(lensGeo, new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff2c0, emissiveIntensity: 1.2, roughness: 0.15 }));
+      lens.position.set(x + 0.2, y, z);
+      body.add(lens);
     },
     // lamps: a dark housing with a lit lens
     basic(c, w, h, d, x, y, z) {

@@ -62,16 +62,16 @@ function makeCanvas(w, h) {
 
 // ---- procedural textures ---------------------------------------------------
 
-function asphaltTexture() {
-  const W = 1024;
-  const H = 1024;
+function asphaltTexture(soft = false) {
+  const W = soft ? 512 : 1024;
+  const H = W;
   const c = makeCanvas(W, H);
   const g = c.getContext('2d');
   const r = mulberry32(11);
   // fine grain: every pixel a little lighter or darker, like tarmac seen up close
   const img = g.createImageData(W, H);
   for (let i = 0; i < W * H; i++) {
-    const n = 52 + (r() - 0.5) * 22 + (r() < 0.04 ? 20 + r() * 26 : 0) + (r() < 0.05 ? -14 : 0);
+    const n = soft ? 98 + (r() - 0.5) * 5 : 52 + (r() - 0.5) * 22 + (r() < 0.04 ? 20 + r() * 26 : 0) + (r() < 0.05 ? -14 : 0);
     img.data[i * 4] = n;
     img.data[i * 4 + 1] = n + 1;
     img.data[i * 4 + 2] = n + 5;
@@ -90,9 +90,9 @@ function asphaltTexture() {
     g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
   // hairline cracks
-  g.strokeStyle = 'rgba(10,10,12,.35)';
+  if (!soft) g.strokeStyle = 'rgba(10,10,12,.35)';
   g.lineWidth = 1.2;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < (soft ? 0 : 14); i++) {
     let x = r() * W;
     let y = r() * H;
     g.beginPath();
@@ -377,8 +377,8 @@ export class Renderer {
     const gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFSoftShadowMap;
-    gl.toneMapping = THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = 1.12;
+    gl.toneMapping = track.slide ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = track.slide ? 1 : 1.12;
     this.gl = gl;
     this.aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
 
@@ -540,7 +540,7 @@ export class Renderer {
 
     const road = new THREE.Mesh(
       ribbon(T, -T.halfWidth, T.halfWidth, ROAD_Y, roadLen),
-      new THREE.MeshStandardMaterial({ map: this.tex(asphaltTexture()), roughness: 0.9, metalness: 0, envMapIntensity: 0.35, ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.3 } : {}) }),
+      new THREE.MeshStandardMaterial({ map: this.tex(asphaltTexture(!!T.slide)), roughness: 0.95, metalness: 0, envMapIntensity: 0.35, ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.3 } : {}) }),
     );
     road.receiveShadow = true;
     this.scene.add(road);
@@ -552,14 +552,40 @@ export class Renderer {
       this.scene.add(k);
     }
 
-    // slide days: walls along both edges (where the car bounces off and slows)
+    // slide days: guardrails along both edges (this is also where the car bounces off and slows)
     if (T.slide) {
-      const wallMat = new THREE.MeshLambertMaterial({ map: this.tex(kerbTexture()), side: THREE.DoubleSide, ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.25 } : {}) });
-      for (const off of [T.halfWidth + KERB_W + 6, -T.halfWidth - KERB_W - 6]) {
-        const w = new THREE.Mesh(wallStrip(T, off, 0.4, 16, 80), wallMat);
-        w.castShadow = false;
-        this.scene.add(w);
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xd9d6d2, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide, envMapIntensity: 0.8 });
+      const postMat = new THREE.MeshLambertMaterial({ color: 0x4a4744 });
+      const capMat = new THREE.MeshLambertMaterial({ color: 0xd8302a });
+      const offs = [T.halfWidth + KERB_W + 6, -T.halfWidth - KERB_W - 6];
+      for (const off of offs) {
+        for (const [yy, hh] of [[4.2, 2.6], [0.8, 1.8]]) {
+          const w = new THREE.Mesh(wallStrip(T, off, yy, hh, 80), railMat);
+          this.scene.add(w);
+        }
       }
+      const step = 3; // a post every few samples
+      const count = Math.ceil(T.n / step) * 2;
+      const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 8, 1.3), postMat, count);
+      const caps = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 2.4, 1.9), capMat, count);
+      const m4 = new THREE.Matrix4();
+      let ci = 0;
+      for (const off of offs) {
+        for (let i = 0; i < T.n; i += step) {
+          const a = T.ang[i];
+          const x = T.xs[i] - Math.sin(a) * (off + Math.sign(off) * 0.9);
+          const z = T.ys[i] + Math.cos(a) * (off + Math.sign(off) * 0.9);
+          const y = (T.terrain ? T.terrain.elev[i] : 0) + 4.4;
+          m4.makeTranslation(x, y, z);
+          posts.setMatrixAt(ci, m4);
+          m4.makeTranslation(x, y + 4.4, z);
+          caps.setMatrixAt(ci, m4);
+          ci++;
+        }
+      }
+      posts.count = ci;
+      caps.count = ci;
+      this.scene.add(posts, caps);
     }
 
     // start / finish line
@@ -723,7 +749,7 @@ export class Renderer {
     geo.setAttribute('position', new THREE.BufferAttribute(this.skidPos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setDrawRange(0, 0);
     this.skidGeo = geo;
-    const skid = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x050506, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
+    const skid = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.track.slide ? 0xc9302b : 0x050506, transparent: true, opacity: this.track.slide ? 0.7 : 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
     skid.frustumCulled = false;
     skid.renderOrder = 2;
     this.scene.add(skid);
@@ -769,8 +795,9 @@ export class Renderer {
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
     if (len < 0.01 || len > 120) return;
-    const px = (-dz / len) * 2.6;
-    const pz = (dx / len) * 2.6;
+    const hwid = this.track.slide ? 1.3 : 2.6;
+    const px = (-dz / len) * hwid;
+    const pz = (dx / len) * hwid;
     const o = this.skidHead * 18;
     const p = this.skidPos;
     const y1 = SKID_Y + this.hy(x1, z1);
@@ -786,7 +813,7 @@ export class Renderer {
     const p = this.smoke[this.smokeNext];
     this.smokeNext = (this.smokeNext + 1) % SMOKE_MAX;
     p.life = p.max = 0.7 + Math.random() * 0.5;
-    p.r = 16 + Math.random() * 12;
+    p.r = (this.track.slide ? 24 : 16) + Math.random() * (this.track.slide ? 20 : 12);
     p.vx = (Math.random() - 0.5) * 40 - vx * 0.06;
     p.vz = (Math.random() - 0.5) * 40 - vz * 0.06;
     p.vy = 14 + Math.random() * 16;
@@ -819,8 +846,8 @@ export class Renderer {
       this.yaw += wrap(target - this.yaw) * (1 - Math.exp(-7 * dt));
       const yc = Math.cos(this.yaw);
       const ys = Math.sin(this.yaw);
-      const dist = 122 + 42 * sf;
-      const h = 46 + 12 * sf;
+      const dist = this.track.slide ? 150 + 45 * sf : 122 + 42 * sf; // slide days: a higher, further chase camera so the slide shows
+      const h = this.track.slide ? 76 + 14 * sf : 46 + 12 * sf;
       const shake = (c.boostT > 0 ? 1.4 : 0) + this.shakeT * 16;
       this.shakeT = Math.max(0, this.shakeT - dt * 2.5);
       const px = c.x - yc * dist + (Math.random() - 0.5) * shake;
