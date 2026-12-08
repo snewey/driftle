@@ -847,7 +847,7 @@ export class Renderer {
     }
   }
 
-  poseCar(car, x, z, a, steer, roll, spin) {
+  poseCar(car, x, z, a, steer, roll, spin, pitch = 0) {
     car.root.position.x = x;
     car.root.position.z = z;
     car.root.rotation.y = -a;
@@ -862,6 +862,7 @@ export class Renderer {
       car.root.position.y = ROAD_Y + (hf + hb) / 2;
     }
     car.body.rotation.x = roll;
+    car.body.rotation.z = pitch; // nose dips under braking, squats under power
     for (const p of car.frontPivots) p.rotation.y = -steer * 0.45;
     for (const w of car.wheels) w.rotation.z = spin;
   }
@@ -869,8 +870,18 @@ export class Renderer {
   draw(sim, ghostPose) {
     const c = sim.car;
     const sf = Math.min(1, Math.hypot(c.vx, c.vy) / PHYS.maxSpeed);
-    const roll = -c.steer * sf * 0.07 + c.beta * 0.04;
-    this.poseCar(this.car, c.x, c.y, c.a, c.steer, roll, this.spin);
+    const slide = !!this.track.slide;
+    const roll = -c.steer * sf * (slide ? 0.1 : 0.07) + c.beta * 0.04;
+    // body pitch from how hard the car is speeding up or slowing down (slide days only), smoothed so it never twitches
+    const fwdNow = c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a);
+    const now = performance.now() / 1000;
+    const dtp = Math.max(1 / 240, Math.min(0.1, now - (this.lastPitchT || now)));
+    const acc = this.lastFwd === undefined ? 0 : (fwdNow - this.lastFwd) / dtp;
+    this.lastPitchT = now;
+    this.lastFwd = fwdNow;
+    const pt = slide ? Math.max(-0.05, Math.min(0.05, -acc * 0.00008)) : 0;
+    this.pitch = (this.pitch || 0) + (pt - (this.pitch || 0)) * (1 - Math.exp(-8 * dtp));
+    this.poseCar(this.car, c.x, c.y, c.a, c.steer, roll, this.spin, this.pitch);
     this.car.update(performance.now() / 1000);
     this.car.setBoost(c.boostT > 0);
 
