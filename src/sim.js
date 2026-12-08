@@ -45,6 +45,8 @@ export const PHYS = {
 
 // Slide days have a wall at the edge of the kerb. Hitting it bounces you back and costs speed.
 const WALL_OFFSET = 14 + 6;
+const CAR_HALF_W = 13; // the car's body, used so the whole car stops at the wall
+const CAR_HALF_L = 26;
 const WALL_BOUNCE = 0.15;
 const WALL_SCRAPE = 0.004; // per tick while touching the wall (about 40% a second)
 const WALL_HIT = 0.25;
@@ -563,7 +565,10 @@ export class Sim {
       this.events.push({ type: 'respawn' });
       return;
     }
-    if (this.slide && loc.dist > t.halfWidth + WALL_OFFSET) {
+    // the car is a box, not a point: how far its nearest corner reaches towards the wall depends on how it is angled to the road
+    const rel = c.a - t.ang[loc.j];
+    const reach = CAR_HALF_W * Math.abs(Math.cos(rel)) + CAR_HALF_L * Math.abs(Math.sin(rel));
+    if (this.slide && loc.dist + reach > t.halfWidth + WALL_OFFSET) {
       // wall: push the car back inside, bounce a little and scrub speed
       const j = loc.j;
       const j2 = (j + 1) % t.n;
@@ -571,7 +576,7 @@ export class Sim {
       const py = t.ys[j] + (t.ys[j2] - t.ys[j]) * loc.t;
       const nx = (c.x - px) / loc.dist;
       const ny = (c.y - py) / loc.dist;
-      const lim = t.halfWidth + WALL_OFFSET;
+      const lim = t.halfWidth + WALL_OFFSET - reach;
       c.x = px + nx * lim;
       c.y = py + ny * lim;
       const vn = c.vx * nx + c.vy * ny;
@@ -588,7 +593,7 @@ export class Sim {
       c.charge = 0;
       if (sp0 > 120 && this.tick - (this.lastWall || -999) > 30) this.events.push({ type: 'crash', impact: Math.max(0, vn) });
       this.lastWall = this.tick;
-      loc.dist = lim;
+      loc.dist = Math.max(0, lim);
     }
     this.idx = loc.j;
     this.dist = loc.dist;
