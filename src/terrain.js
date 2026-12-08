@@ -26,7 +26,11 @@ export const HILLY_BIOMES = {
 // The preview build (never the live game) turns hills on for every new-style day so they can be tested early.
 const FORCE = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PREVIEW === '1';
 
-export function hillsFor(dayKey, biome, v2) {
+// Slide days: big mountain roads, whatever the biome. Steep long climbs and drops, tall land around.
+export const BIG_HILLS = { amp: 520, grade: 0.15, land: 780 };
+
+export function hillsFor(dayKey, biome, v2, big = false) {
+  if (big && v2) return BIG_HILLS;
   if (!v2 || !HILLY_BIOMES[biome]) return null;
   if (dayKey < HILLS_CUTOVER && !FORCE) return null;
   return HILLY_BIOMES[biome];

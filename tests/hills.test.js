@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { generateTrack } from '../src/track.js';
+import { generateTrack, SLIDE_CUTOVER } from '../src/track.js';
 import { Sim, DT } from '../src/sim.js';
 import { HILLS_CUTOVER, HILLY_BIOMES } from '../src/terrain.js';
 
@@ -13,7 +13,8 @@ test('no hills on any day before the cutover, or on flat biomes', () => {
   for (const day of ['2026-12-01', '2026-12-02', '2026-12-03']) assert.equal(generateTrack(day).terrain, null, day);
   for (let i = 0; i < 40; i++) {
     const t = generateTrack(dayAfter(i));
-    assert.equal(!!t.terrain, !!HILLY_BIOMES[t.biome], `${t.dayKey} ${t.biome}`);
+    // slide days (big mountain maps) have hills on every biome; older new-style days only on the hilly ones
+    assert.equal(!!t.terrain, t.dayKey >= SLIDE_CUTOVER || !!HILLY_BIOMES[t.biome], `${t.dayKey} ${t.biome}`);
   }
 });
 

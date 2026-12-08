@@ -157,6 +157,71 @@ function grassTexture(base) {
   return c;
 }
 
+/** Dirt road for slide days: warm packed earth with two darker wheel ruts, loose gravel and soft, uneven edges. */
+function dirtTexture() {
+  const W = 512;
+  const c = makeCanvas(W, W);
+  const g = c.getContext('2d');
+  const r = mulberry32(23);
+  const img = g.createImageData(W, W);
+  for (let y = 0; y < W; y++) {
+    for (let x = 0; x < W; x++) {
+      const n = (r() - 0.5) * 14 + (r() < 0.03 ? 18 : 0);
+      const i = (y * W + x) * 4;
+      img.data[i] = 196 + n;
+      img.data[i + 1] = 158 + n * 0.9;
+      img.data[i + 2] = 112 + n * 0.8;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // big soft patches: damp earth, dry dust, loose gravel
+  for (let i = 0; i < 40; i++) {
+    const x = r() * W, y = r() * W, rad = 40 + r() * 120;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, r() < 0.5 ? 'rgba(255,236,200,.13)' : 'rgba(90,55,28,.14)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  // wheel ruts and the loose pile down the middle
+  for (const [a, w, col] of [[0.2, 0.15, 'rgba(92,58,32,.34)'], [0.65, 0.15, 'rgba(92,58,32,.34)'], [0.44, 0.12, 'rgba(240,215,170,.18)']]) {
+    const gr = g.createLinearGradient(W * a, 0, W * (a + w), 0);
+    gr.addColorStop(0, 'rgba(0,0,0,0)');
+    gr.addColorStop(0.5, col);
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(W * a, 0, W * w, W);
+  }
+  // darker, rougher edges where the road meets the verge
+  for (const [x0, x1] of [[0, 0.1], [1, 0.9]]) {
+    const gr = g.createLinearGradient(W * x0, 0, W * x1, 0);
+    gr.addColorStop(0, 'rgba(70,48,28,.55)');
+    gr.addColorStop(1, 'rgba(70,48,28,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, W);
+  }
+  // pebbles
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(120,90,60,.55)' : 'rgba(235,215,185,.5)';
+    g.fillRect(r() * W, r() * W, 1 + r() * 2.5, 1 + r() * 2);
+  }
+  return c;
+}
+
+function dirtVergeTexture() {
+  const c = makeCanvas(64, 64);
+  const g = c.getContext('2d');
+  const r = mulberry32(31);
+  g.fillStyle = '#8f6c46';
+  g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(60,40,22,.4)' : 'rgba(190,160,110,.35)';
+    g.fillRect(r() * 64, r() * 64, 1 + r() * 3, 1 + r() * 2);
+  }
+  return c;
+}
+
 function kerbTexture() {
   const c = makeCanvas(32, 128);
   const g = c.getContext('2d');
@@ -540,12 +605,12 @@ export class Renderer {
 
     const road = new THREE.Mesh(
       ribbon(T, -T.halfWidth, T.halfWidth, ROAD_Y, roadLen),
-      new THREE.MeshStandardMaterial({ map: this.tex(asphaltTexture(!!T.slide)), roughness: 0.95, metalness: 0, envMapIntensity: 0.35, ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.3 } : {}) }),
+      new THREE.MeshStandardMaterial({ map: this.tex(T.slide ? dirtTexture() : asphaltTexture(false)), roughness: 0.97, metalness: 0, envMapIntensity: 0.35, ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.3 } : {}) }),
     );
     road.receiveShadow = true;
     this.scene.add(road);
 
-    const kerbMat = new THREE.MeshLambertMaterial({ map: this.tex(kerbTexture()), ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.25 } : {}) });
+    const kerbMat = new THREE.MeshLambertMaterial({ map: this.tex(T.slide ? dirtVergeTexture() : kerbTexture()), ...(this.theme.roadGlow ? { emissive: new THREE.Color(this.theme.roadGlow), emissiveIntensity: 0.25 } : {}) });
     for (const [a, b] of [[T.halfWidth, T.halfWidth + KERB_W], [-T.halfWidth - KERB_W, -T.halfWidth]]) {
       const k = new THREE.Mesh(ribbon(T, a, b, KERB_Y, kerbLen), kerbMat);
       k.receiveShadow = true;
@@ -749,7 +814,7 @@ export class Renderer {
     geo.setAttribute('position', new THREE.BufferAttribute(this.skidPos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setDrawRange(0, 0);
     this.skidGeo = geo;
-    const skid = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.track.slide ? 0xc9302b : 0x050506, transparent: true, opacity: this.track.slide ? 0.7 : 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
+    const skid = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: this.track.slide ? 0x4a2f1a : 0x050506, transparent: true, opacity: this.track.slide ? 0.5 : 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
     skid.frustumCulled = false;
     skid.renderOrder = 2;
     this.scene.add(skid);
@@ -761,7 +826,7 @@ export class Renderer {
     const smokeTex = this.tex(softBlobTexture([[0, 'rgba(255,255,255,.9)'], [0.5, 'rgba(255,255,255,.4)'], [1, 'rgba(255,255,255,0)']]), { repeat: false });
     this.smoke = [];
     for (let i = 0; i < SMOKE_MAX; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0xe6e6ee, transparent: true, depthWrite: false, opacity: 0 }));
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: this.track.slide ? 0xd9bf9a : 0xe6e6ee, transparent: true, depthWrite: false, opacity: 0 }));
       s.visible = false;
       s.renderOrder = 3;
       this.scene.add(s);

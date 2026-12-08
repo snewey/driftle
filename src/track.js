@@ -24,6 +24,7 @@ export function slideFor(dayKey) {
   const def = dayKey >= SLIDE_CUTOVER ? 'slide' : false;
   return { on: force === null ? def : force, forced: force !== null && force !== def };
 }
+export const SLIDE_MIN_SIZE = 2.3; // slide days: always a big one-lap map
 const WIG = 0.7; // strength of the extra wiggles on twisty days
 const MIN_RADIUS = 165; // tightest corner allowed (px): tight enough to reward drifting, wide enough to stay driveable
 const WIDE_MIN_RADIUS = 195; // a wider road needs slightly wider corners so the inside edge never pinches
@@ -108,7 +109,7 @@ function relaxTightSpots(path, minRadius) {
   let nx = new Float64Array(n);
   let ny = new Float64Array(n);
   const lim = minRadius * 1.03;
-  for (let it = 0; it < 400; it++) {
+  for (let it = 0; it < 900; it++) {
     nx.set(xs);
     ny.set(ys);
     let bad = 0;
@@ -134,6 +135,135 @@ function relaxTightSpots(path, minRadius) {
   return resample(Array.from(xs), Array.from(ys), SPACING);
 }
 
+/** Closest approach between parts of the loop that are far apart along the road (same check the tests make). */
+function loopGap(xs, ys, spacing, width) {
+  const n = xs.length;
+  const gapIdx = Math.ceil((width * 3) / spacing);
+  let min = Infinity;
+  for (let a = 0; a < n; a += 3) {
+    for (let b = a + gapIdx; b < n; b += 3) {
+      if (n - (b - a) < gapIdx) continue;
+      const d = Math.hypot(xs[a] - xs[b], ys[a] - ys[b]);
+      if (d < min) min = d;
+    }
+  }
+  return min;
+}
+
+/** How many sharp U-turns (more than ~130 degrees within 600px) a path has. */
+function countHairpins(xs, ys, spacing) {
+  const n = xs.length;
+  const k = Math.round(600 / spacing);
+  const tang = (i) => Math.atan2(ys[(i + 1) % n] - ys[i], xs[(i + 1) % n] - xs[i]);
+  let count = 0;
+  let cool = 0;
+  for (let i = 0; i < n; i++) {
+    const d = Math.abs(wrapAngle(tang((i + k) % n) - tang(i)));
+    if (cool > 0) cool--;
+    else if (d > 2.3) {
+      count++;
+      cool = k;
+    }
+  }
+  return count;
+}
+
+/**
+ * Hairpins. The ordinary smooth loop is cut at a few places and a switchback is spliced in: the road turns
+ * 180 degrees one way, runs back the other way, then turns 180 degrees again and carries on in its old
+ * direction, shifted sideways. The loop then no longer joins up, so the shortfall is spread evenly along the
+ * whole road (a gentle slope, never a kink). Many seeded tries; the first with every corner wide enough,
+ * clear gaps and at least 4 real hairpins wins. Same day, same map, every time.
+ */
+function addHairpins(base, rng, minRadius, roadWidth) {
+  const n0 = base.xs.length;
+  const sp = base.spacing;
+  let fallback = null;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const count = 2 + (attempt % 2); // 2-3 switchback sections
+    // spread them round the lap, never right at the start line
+    const spots = [];
+    const slot = 0.8 / count;
+    for (let c = 0; c < count; c++) spots.push(Math.floor(n0 * (0.1 + slot * (c + 0.15 + rng() * 0.7))));
+    const out = { xs: [], ys: [] };
+    let ox = 0, oy = 0; // how far the rest of the road has been pushed by the switchbacks so far
+    let prev = 0;
+    for (let c = 0; c < count; c++) {
+      const i = spots[c];
+      for (let k = prev; k <= i; k++) {
+        out.xs.push(base.xs[k] + ox);
+        out.ys.push(base.ys[k] + oy);
+      }
+      const j = (i + 1) % n0;
+      const h = Math.atan2(base.ys[j] - base.ys[i], base.xs[j] - base.xs[i]);
+      const R = minRadius + 22 + rng() * 40;
+      const hairpins = rng() < 0.45 ? 4 : 2;
+      let side = rng() < 0.5 ? 1 : -1;
+      // local frame: x along the road, y to its left. Start at the base point, heading along the road.
+      let lx = 0, ly = 0, lh = 0;
+      const pts = [];
+      for (let q = 0; q < hairpins; q++) {
+        const leg = (q === 0 ? 0 : 260) + rng() * 700;
+        const steps = Math.max(1, Math.round(leg / sp));
+        for (let t = 1; t <= steps; t++) {
+          lx += Math.cos(lh) * (leg / steps);
+          ly += Math.sin(lh) * (leg / steps);
+          pts.push([lx, ly]);
+        }
+        const arc = Math.round((Math.PI * R) / sp);
+        for (let t = 1; t <= arc; t++) {
+          lh += (side * Math.PI) / arc;
+          lx += Math.cos(lh) * ((Math.PI * R) / arc);
+          ly += Math.sin(lh) * ((Math.PI * R) / arc);
+          pts.push([lx, ly]);
+        }
+        side = -side;
+      }
+      // a last straight so the base road resumes cleanly
+      for (let t = 1; t <= 6; t++) {
+        lx += Math.cos(lh) * sp;
+        ly += Math.sin(lh) * sp;
+        pts.push([lx, ly]);
+      }
+      const cs = Math.cos(h), sn = Math.sin(h);
+      const bx = base.xs[i] + ox, by = base.ys[i] + oy;
+      for (const [px, py] of pts) {
+        out.xs.push(bx + px * cs - py * sn);
+        out.ys.push(by + px * sn + py * cs);
+      }
+      // the base road carries on from here, but shifted to where the switchback ended (6 steps of road are skipped)
+      const ex = lx * cs - ly * sn, ey = lx * sn + ly * cs;
+      ox += ex - 6 * sp * cs;
+      oy += ey - 6 * sp * sn;
+      // the 6 road points the switchback's last straight stands in for
+      prev = i + 7;
+    }
+    for (let k = prev; k < n0; k++) {
+      out.xs.push(base.xs[k] + ox);
+      out.ys.push(base.ys[k] + oy);
+    }
+    // close the loop: spread what is left over evenly along the whole road
+    const m = out.xs.length;
+    const gx = out.xs[0] - (out.xs[m - 1] + (base.xs[0] - base.xs[n0 - 1]));
+    const gy = out.ys[0] - (out.ys[m - 1] + (base.ys[0] - base.ys[n0 - 1]));
+    const xs = new Array(m);
+    const ys = new Array(m);
+    for (let k = 0; k < m; k++) {
+      xs[k] = out.xs[k] + (gx * k) / m;
+      ys[k] = out.ys[k] + (gy * k) / m;
+    }
+    const path = resample(xs, ys, SPACING);
+    if (minTurnRadius(path.xs, path.ys) < minRadius) continue;
+    const gap = loopGap(path.xs, path.ys, path.spacing, roadWidth);
+    if (globalThis.__HP_DEBUG) console.log('attempt', attempt, 'R', Math.round(minTurnRadius(path.xs, path.ys)), 'gap', Math.round(gap), 'hp', countHairpins(path.xs, path.ys, path.spacing), 'len', Math.round(path.spacing * path.xs.length));
+    if (gap <= roadWidth + 2 * 14 + 70) continue;
+    const hp = countHairpins(path.xs, path.ys, path.spacing);
+    if (hp >= 4) return path;
+    if (hp >= 2 && !fallback) fallback = path;
+  }
+  return fallback;
+}
+
 function wrapAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -146,20 +276,22 @@ function wrapAngle(a) {
  * can never cross itself. It is smoothed until every corner is wide enough to drive.
  */
 export function generateTrack(dayKey) {
-  const cfg = dayConfig(dayKey);
+  let cfg = dayConfig(dayKey);
   const sl = slideFor(dayKey);
-  // slide-handling days (and test builds) also get twistier maps: fewer straights, more corners to drift
-  const track = buildTrack(dayKey, cfg.v2 ? cfg : null, roadWidthFor(dayKey, cfg.v2, !!sl.on), !!sl.on && cfg.v2);
+  const big = !!sl.on && cfg.v2;
+  // slide days (and test builds): big one-lap maps with hairpins and hills; twisty, few straights
+  if (big) cfg = { ...cfg, size: SLIDE_MIN_SIZE };
+  const track = buildTrack(dayKey, cfg.v2 ? cfg : null, roadWidthFor(dayKey, cfg.v2, !!sl.on), big);
   // days before the cutover are untouched: forest, 3 laps, original generator
   track.v2 = cfg.v2;
   track.biome = cfg.biome;
   track.size = cfg.size;
-  track.laps = cfg.v2 ? lapsForTrack(track.n) : 3;
+  track.laps = big ? 1 : cfg.v2 ? lapsForTrack(track.n) : 3;
   track.slide = sl.on;
   track.slideTest = sl.forced;
   track.scenery = generateScenery(track);
   // hills: only new days on hilly biomes; everything else has no terrain and drives exactly as before
-  const hills = hillsFor(dayKey, cfg.biome, cfg.v2);
+  const hills = hillsFor(dayKey, cfg.biome, cfg.v2, big);
   track.terrain = hills ? buildTerrain(track, hills) : null;
   return track;
 }
@@ -207,6 +339,7 @@ function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH, twisty = false)
     if (minTurnRadius(best.xs, best.ys) >= minRadius) break;
   }
 
+  if (twisty) best = addHairpins(best, rng, minRadius, roadWidth) || best;
   let { xs, ys } = best;
   const n = xs.length;
 
