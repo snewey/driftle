@@ -27,7 +27,8 @@ export const HILLY_BIOMES = {
 const FORCE = typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PREVIEW === '1';
 
 // Slide days: big mountain roads, whatever the biome. Steep long climbs and drops, tall land around.
-export const BIG_HILLS = { amp: 520, grade: 0.15, land: 780 };
+// terrace: the land steps up in cliffs and benches, like canyon rock; fall: how quickly the land rises beside the road
+export const BIG_HILLS = { amp: 520, grade: 0.15, land: 980, terrace: 6, fall: 380 };
 
 export function hillsFor(dayKey, biome, v2, big = false) {
   if (big && v2) return BIG_HILLS;
@@ -144,7 +145,7 @@ function buildGrid(T, cfg, elev) {
   }
 
   const core = T.halfWidth + KERB_W + 14; // flat across the road and kerbs
-  const fall = 520; // distance over which the land blends from road height into hills
+  const fall = cfg.fall || 520; // distance over which the land blends from road height into hills
   const noise = makeNoise('land:' + T.dayKey);
   const sx = T.xs[0];
   const sz = T.ys[0];
@@ -185,8 +186,14 @@ function buildGrid(T, cfg, elev) {
       const d = Math.sqrt(bd);
       const w = smooth((d - core) / fall); // 0 on the road, 1 out in the hills
       // rolling hills, 0 to cfg.land high
-      const land =
-        ((noise(x / 900, z / 900) * 0.6 + noise(x / 380 + 17, z / 380 + 5) * 0.3 + noise(x / 160 + 3, z / 160 + 41) * 0.1 + 1) / 2) * cfg.land;
+      let t01 = (noise(x / 900, z / 900) * 0.6 + noise(x / 380 + 17, z / 380 + 5) * 0.3 + noise(x / 160 + 3, z / 160 + 41) * 0.1 + 1) / 2;
+      if (cfg.terrace) {
+        // benches and cliffs: flat steps joined by short steep faces
+        const sv = t01 * cfg.terrace;
+        const f = Math.floor(sv);
+        t01 = (f + smooth((sv - f - 0.5) / 0.5)) / cfg.terrace;
+      }
+      const land = t01 * cfg.land;
       const level = smooth((Math.hypot(x - sx, z - sz) - 300) / 700); // level ground around the start and grandstand
       const lnd = start + (land - start) * level;
       let hh = be * (1 - w) + lnd * w;

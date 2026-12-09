@@ -5,6 +5,7 @@ import { hashString, mulberry32 } from './rng.js';
 import { PHYS } from './sim.js';
 import { buildCar } from './car.js';
 import { DEFAULT_LOADOUT } from './catalog.js';
+import { CANYON_THEME, buildCanyonTerrain, buildCanyonProps } from './canyon.js';
 import { BIOME_THEMES, biomeGroundTexture, drawStars, buildBiomeProps, buildWater, Snowfall } from './biome-art.js';
 
 // The sim works in a flat 2D plane (x, y, heading a). Here that maps onto the ground plane:
@@ -168,9 +169,9 @@ function dirtTexture() {
     for (let x = 0; x < W; x++) {
       const n = (r() - 0.5) * 14 + (r() < 0.03 ? 18 : 0);
       const i = (y * W + x) * 4;
-      img.data[i] = 196 + n;
-      img.data[i + 1] = 158 + n * 0.9;
-      img.data[i + 2] = 112 + n * 0.8;
+      img.data[i] = 214 + n;
+      img.data[i + 1] = 188 + n * 0.9;
+      img.data[i + 2] = 168 + n * 0.8;
       img.data[i + 3] = 255;
     }
   }
@@ -185,7 +186,7 @@ function dirtTexture() {
     g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
   // wheel ruts and the loose pile down the middle
-  for (const [a, w, col] of [[0.2, 0.15, 'rgba(92,58,32,.34)'], [0.65, 0.15, 'rgba(92,58,32,.34)'], [0.44, 0.12, 'rgba(240,215,170,.18)']]) {
+  for (const [a, w, col] of [[0.2, 0.15, 'rgba(120,84,66,.3)'], [0.65, 0.15, 'rgba(120,84,66,.3)'], [0.44, 0.12, 'rgba(240,215,170,.18)']]) {
     const gr = g.createLinearGradient(W * a, 0, W * (a + w), 0);
     gr.addColorStop(0, 'rgba(0,0,0,0)');
     gr.addColorStop(0.5, col);
@@ -429,8 +430,9 @@ export class Renderer {
     this.track = track;
     // the forest (every day before the cutover, and some after) keeps its five random skies;
     // the other biomes bring their own look
-    const biomeTheme = track.v2 && track.biome !== 'forest' ? BIOME_THEMES[track.biome] : null;
-    this.biome = biomeTheme ? track.biome : 'forest';
+    // slide days are a sunset mountain pass whatever the biome; everything else keeps its own look
+    const biomeTheme = track.slide ? CANYON_THEME : track.v2 && track.biome !== 'forest' ? BIOME_THEMES[track.biome] : null;
+    this.biome = track.slide ? 'canyon' : biomeTheme ? track.biome : 'forest';
     this.theme = biomeTheme || THEMES[Math.floor(mulberry32(hashString('theme:' + track.dayKey))() * THEMES.length)];
     this.themeName = this.theme.name;
     this.orbit = false;
@@ -594,7 +596,7 @@ export class Renderer {
     if (this.terrain) {
       // hilly day: a height-mapped mesh over the track and its surroundings, level with the flat ground at its edge
       ground.position.y = -0.4;
-      this.scene.add(this.buildTerrainMesh(ground.material));
+      this.scene.add(this.biome === 'canyon' ? buildCanyonTerrain(this) : this.buildTerrainMesh(ground.material));
     }
   }
 
@@ -669,7 +671,10 @@ export class Renderer {
     const th = this.theme;
     const rng = mulberry32(hashString('mountains:' + T.dayKey));
 
-    if (this.biome !== 'forest') {
+    if (this.biome === 'canyon') {
+      buildCanyonProps(this, T);
+      this.treeCount = T.scenery.trees.length;
+    } else if (this.biome !== 'forest') {
       // props come from the shared scenery list, which the sim also collides with
       buildBiomeProps(this, T);
       if (th.water) buildWater(this, T);

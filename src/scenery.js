@@ -22,7 +22,7 @@ export function generateScenery(track) {
   const minD2 = minD * minD;
 
   const mul = T.v2 ? Math.max(1, T.n / 600) : 1; // bigger maps get proportionally more props (old days: exactly 1)
-  const forest = !(T.v2 && T.biome !== 'forest'); // the other biomes place their own props below
+  const forest = !T.slide && !(T.v2 && T.biome !== 'forest'); // the other biomes (and slide days) place their own props below
   for (let k = 0; k < (forest ? 9000 * mul : 0) && trees.length < 2800 * mul; k++) {
     const i = Math.floor(rng() * T.n);
     const side = rng() < 0.5 ? -1 : 1;
@@ -50,7 +50,8 @@ export function generateScenery(track) {
   }
 
   // new biomes (not the forest) place their own props instead of trees
-  if (T.v2 && T.biome !== 'forest') trees.push(...generateBiomeProps(T, minD));
+  if (T.slide) trees.push(...generateBiomeProps(T, minD, 'canyon')); // slide days: a mountain pass, whatever the biome
+  else if (T.v2 && T.biome !== 'forest') trees.push(...generateBiomeProps(T, minD));
 
   // Everything solid, as circles: x, y (the sim's y is the world's z), radius.
   const sx = [];
@@ -103,6 +104,7 @@ export const PROP_RADIUS = {
   30: 5.5, 31: 15, 32: 8, // snow: snowy pine, rock, snowman
   40: 4, 41: 16, 42: 16, // coast: palm, rock, beach hut
   50: 34, 51: 34, 52: 34, 53: 10, // docks: container stack 1 / 2 / 3 high, crane
+  60: 4, 61: 17, 62: 3, // canyon (slide days): dead tree, boulder, dry shrub
 };
 
 // kind, weight, scale range, extra distance from the road edge, how far out they may spread
@@ -111,13 +113,14 @@ const BIOME_MIX = {
   desert: { count: 1500, items: [[20, 6, 0.8, 1.7, 0, 800], [21, 5, 0.8, 1.7, 0, 800], [22, 1, 0.9, 1.7, 160, 900]] },
   snow: { count: 2200, items: [[30, 10, 0.8, 1.7, 0, 800], [31, 2, 0.8, 1.6, 0, 800], [32, 0.25, 1, 1.2, 0, 300]] },
   coast: { count: 900, items: [[40, 7, 0.9, 1.5, 0, 800], [41, 2, 0.8, 1.6, 0, 800], [42, 0.7, 0.9, 1.3, 20, 600]] },
+  canyon: { count: 1100, items: [[60, 3, 0.8, 1.6, 0, 700], [61, 4, 0.8, 1.9, 0, 700], [62, 6, 0.8, 1.5, 0, 500]] },
   docks: { count: 650, items: [[50, 4, 0.9, 1.2, 6, 650], [51, 3, 0.9, 1.2, 6, 650], [52, 2, 0.9, 1.2, 6, 650], [53, 0.5, 1, 1.4, 40, 700]] },
 };
 
-function generateBiomeProps(T, minD) {
-  const mix = BIOME_MIX[T.biome];
+function generateBiomeProps(T, minD, biome = T.biome) {
+  const mix = BIOME_MIX[biome];
   if (!mix) return [];
-  const rng = mulberry32(hashString('props:' + T.biome + ':' + T.dayKey));
+  const rng = mulberry32(hashString('props:' + biome + ':' + T.dayKey));
   const mul = Math.max(1, T.n / 600);
   const out = [];
   const placed = new Map(); // coarse grid of placed circles so props never overlap each other
@@ -179,7 +182,7 @@ function generateBiomeProps(T, minD) {
   }
 
   // neon city: street lamps along both kerbs
-  if (T.biome === 'neon') {
+  if (biome === 'neon') {
     const off = T.halfWidth + KERB_W + 10;
     for (let i = 0, n = 0; i < T.n; i += 8, n++) {
       const side = n % 2 ? -1 : 1;
