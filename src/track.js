@@ -24,7 +24,7 @@ export function slideFor(dayKey) {
   const def = dayKey >= SLIDE_CUTOVER ? 'slide' : false;
   return { on: force === null ? def : force, forced: force !== null && force !== def };
 }
-export const SLIDE_MIN_SIZE = 2.3; // slide days: always a big one-lap map
+export const SLIDE_MIN_SIZE = 2.6; // slide days: always a big one-lap map
 const WIG = 0.7; // strength of the extra wiggles on twisty days
 const MIN_RADIUS = 165; // tightest corner allowed (px): tight enough to reward drifting, wide enough to stay driveable
 const WIDE_MIN_RADIUS = 195; // a wider road needs slightly wider corners so the inside edge never pinches
@@ -102,14 +102,14 @@ function resample(dx, dy, spacing) {
 }
 
 /** Local smoothing: only the corners tighter than the limit are eased, so the rest of the wiggly road stays as drawn. */
-function relaxTightSpots(path, minRadius) {
+function relaxTightSpots(path, minRadius, maxIt = 900) {
   const n = path.xs.length;
   let xs = Float64Array.from(path.xs);
   let ys = Float64Array.from(path.ys);
   let nx = new Float64Array(n);
   let ny = new Float64Array(n);
   const lim = minRadius * 1.03;
-  for (let it = 0; it < 900; it++) {
+  for (let it = 0; it < maxIt; it++) {
     nx.set(xs);
     ny.set(ys);
     let bad = 0;
@@ -153,7 +153,7 @@ function loopGap(xs, ys, spacing, width) {
 /** How many sharp U-turns (more than ~130 degrees within 600px) a path has. */
 function countHairpins(xs, ys, spacing) {
   const n = xs.length;
-  const k = Math.round(600 / spacing);
+  const k = Math.round(640 / spacing);
   const tang = (i) => Math.atan2(ys[(i + 1) % n] - ys[i], xs[(i + 1) % n] - xs[i]);
   let count = 0;
   let cool = 0;
@@ -169,97 +169,157 @@ function countHairpins(xs, ys, spacing) {
 }
 
 /**
- * Hairpins. The ordinary smooth loop is cut at a few places and a switchback is spliced in: the road turns
- * 180 degrees one way, runs back the other way, then turns 180 degrees again and carries on in its old
- * direction, shifted sideways. The loop then no longer joins up, so the shortfall is spread evenly along the
- * whole road (a gentle slope, never a kink). Many seeded tries; the first with every corner wide enough,
- * clear gaps and at least 4 real hairpins wins. Same day, same map, every time.
+ * Hairpins: "fingers". At a few nearly-straight bits of the ordinary smooth loop the road is sent out along a
+ * narrow finger of land, turns right round at the tip (a hairpin) and comes back down the other side to rejoin
+ * the loop exactly where the old road would have been. Nothing downstream moves, so the loop still joins up and
+ * the rest of the map is untouched. Seeded tries; the first with wide-enough corners, clear gaps, enough
+ * hairpins and a lap of the right length wins. Same day, same map, every time.
  */
-function addHairpins(base, rng, minRadius, roadWidth) {
+/**
+ * Where a finger meets the loop, the road's direction may differ a little from the finger's. Turn the finger's own
+ * direction gently (over its first and last ~400px) so it leaves and rejoins the loop pointing exactly the way the
+ * road does, then spread the small position error evenly along the finger. No kink, and the loop is not touched.
+ */
+function blendJoins(base, tang, f, n0) {
+  const A = [base.xs[f.sIdx], base.ys[f.sIdx]];
+  const B = [base.xs[f.eIdx], base.ys[f.eIdx]];
+  const inner = f.pts.slice();
+  while (inner.length && Math.hypot(inner[inner.length - 1][0] - B[0], inner[inner.length - 1][1] - B[1]) < 3) inner.pop(); // the finger already ends on the loop
+  const P = [A, ...inner, B];
+  const M = P.length - 1;
+  const h = new Array(M);
+  const L = new Array(M);
+  for (let k = 0; k < M; k++) {
+    h[k] = Math.atan2(P[k + 1][1] - P[k][1], P[k + 1][0] - P[k][0]);
+    L[k] = Math.hypot(P[k + 1][0] - P[k][0], P[k + 1][1] - P[k][1]);
+  }
+  const dS = wrapAngle(tang(f.sIdx) - h[0]);
+  const dE = wrapAngle(tang((f.eIdx - 1 + n0) % n0) - h[M - 1]);
+  const FADE = 20;
+  const fade = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  const out = [];
+  let x = A[0], y = A[1];
+  const pts = [];
+  for (let k = 0; k < M; k++) {
+    const hk = h[k] + dS * fade(1 - k / FADE) + dE * fade(1 - (M - 1 - k) / FADE);
+    x += Math.cos(hk) * L[k];
+    y += Math.sin(hk) * L[k];
+    pts.push([x, y]);
+  }
+  const ex = B[0] - x, ey = B[1] - y; // where the road ended up versus where the loop actually resumes
+  for (let k = 0; k < M - 1; k++) out.push([pts[k][0] + (ex * (k + 1)) / M, pts[k][1] + (ey * (k + 1)) / M]);
+  return out;
+}
+
+const FINGER_W = 500; // distance between the two sides of a finger (px): the tip is a half circle of radius 250
+function addFingers(base, rng, minRadius, roadWidth, lenLo, lenHi) {
   const n0 = base.xs.length;
   const sp = base.spacing;
+  const Rt = FINGER_W / 2;
+  const half = Math.ceil((Rt + minRadius + 90) / sp); // fillets (where a finger leaves and rejoins the loop) end up about minRadius + 28 wide // samples of the old road replaced on each side of the centre
+  const tang = (k) => Math.atan2(base.ys[(k + 1) % n0] - base.ys[k], base.xs[(k + 1) % n0] - base.xs[k]);
+  const need = roadWidth + 2 * 14 + 70 + 30;
+  const arcPts = (cx, cy, r, a0, turn, out) => {
+    const steps = Math.max(2, Math.round((Math.abs(turn) * r) / sp));
+    for (let t = 1; t <= steps; t++) {
+      const a = a0 + (turn * t) / steps;
+      out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+    }
+  };
+  // a finger in a frame where the road runs along +x and the finger points to +y; side flips it to the other side
+  const fingerShape = (H, a) => {
+    const Rf = a - Rt; // the fillets fill whatever width the join leaves, so the legs meet them exactly
+    const pts = [];
+    const legTop = H - Rt;
+    arcPts(-a, Rf, Rf, -Math.PI / 2, Math.PI / 2, pts); // fillet up onto the first leg
+    const x1 = -Rt;
+    for (let y = Rf + sp; y < legTop; y += sp) pts.push([x1, y]);
+    arcPts(0, legTop, Rt, Math.PI, -Math.PI, pts); // the tip: a half circle turning right
+    for (let y = legTop - sp; y > Rf; y -= sp) pts.push([Rt, y]);
+    arcPts(a, Rf, Rf, Math.PI, Math.PI / 2, pts); // fillet back down onto the road
+    return pts;
+  };
   let fallback = null;
-  for (let attempt = 0; attempt < 60; attempt++) {
-    const count = 2 + (attempt % 2); // 2-3 switchback sections
-    // spread them round the lap, never right at the start line
+  for (let attempt = 0; attempt < 130; attempt++) {
+    const count = 6 + (attempt % 3); // 6-8 hairpins
     const spots = [];
-    const slot = 0.8 / count;
-    for (let c = 0; c < count; c++) spots.push(Math.floor(n0 * (0.1 + slot * (c + 0.15 + rng() * 0.7))));
-    const out = { xs: [], ys: [] };
-    let ox = 0, oy = 0; // how far the rest of the road has been pushed by the switchbacks so far
-    let prev = 0;
-    for (let c = 0; c < count; c++) {
-      const i = spots[c];
-      for (let k = prev; k <= i; k++) {
-        out.xs.push(base.xs[k] + ox);
-        out.ys.push(base.ys[k] + oy);
+    let bad = false;
+    const slot = n0 / count;
+    const off = Math.floor(rng() * n0);
+    for (let c = 0; c < count && !bad; c++) {
+      const k0 = Math.floor(off + slot * (c + 0.15 + rng() * 0.3));
+      // the straightest nearby place to splice in: base road direction matches at both ends of the finger
+      let i = -1, bi = Infinity;
+      for (let q = 0; q < slot * 0.5; q++) {
+        const m = (k0 + q) % n0;
+        const sIdx = (m - half + n0) % n0, eIdx = (m + half) % n0;
+        const chord = Math.atan2(base.ys[eIdx] - base.ys[sIdx], base.xs[eIdx] - base.xs[sIdx]);
+        const d = Math.max(Math.abs(wrapAngle(tang(sIdx) - chord)), Math.abs(wrapAngle(tang((eIdx - 1 + n0) % n0) - chord)));
+        if (d < bi) { bi = d; i = m; }
       }
-      const j = (i + 1) % n0;
-      const h = Math.atan2(base.ys[j] - base.ys[i], base.xs[j] - base.xs[i]);
-      const R = minRadius + 22 + rng() * 40;
-      const hairpins = rng() < 0.45 ? 4 : 2;
-      let side = rng() < 0.5 ? 1 : -1;
-      // local frame: x along the road, y to its left. Start at the base point, heading along the road.
-      let lx = 0, ly = 0, lh = 0;
-      const pts = [];
-      for (let q = 0; q < hairpins; q++) {
-        const leg = (q === 0 ? 0 : 260) + rng() * 700;
-        const steps = Math.max(1, Math.round(leg / sp));
-        for (let t = 1; t <= steps; t++) {
-          lx += Math.cos(lh) * (leg / steps);
-          ly += Math.sin(lh) * (leg / steps);
-          pts.push([lx, ly]);
+      if (i < 0 || bi > 0.4) { bad = true; break; }
+      spots.push({ i, H: 950 + rng() * 800, side: rng() < 0.5 ? 1 : -1 });
+    }
+    if (bad) continue;
+    spots.sort((p, q) => p.i - q.i);
+    // build each finger's points in world coordinates, trying the other side if the first one hits other road
+    const placed = [];
+    const probesOf = (sp0, side) => {
+      const sIdx = (sp0.i - half + n0) % n0, eIdx = (sp0.i + half) % n0;
+      const A = [base.xs[sIdx], base.ys[sIdx]], B = [base.xs[eIdx], base.ys[eIdx]];
+      const cx = (A[0] + B[0]) / 2, cy = (A[1] + B[1]) / 2;
+      const ch = Math.atan2(B[1] - A[1], B[0] - A[0]);
+      const a = Math.hypot(B[0] - A[0], B[1] - A[1]) / 2;
+      const local = fingerShape(sp0.H, a).map(([x, y]) => [x, y * side]);
+      // mirror flips the turn direction, which is fine for the picture but the points stay in order
+      const cs = Math.cos(ch), sn = Math.sin(ch);
+      return { sIdx, eIdx, pts: local.map(([x, y]) => [cx + x * cs - y * sn, cy + x * sn + y * cs]) };
+    };
+    for (const sp0 of spots) {
+      let ok = false;
+      for (const side of [sp0.side, -sp0.side]) {
+        const f = probesOf(sp0, side);
+        let hit = false;
+        for (let q = 0; q < f.pts.length && !hit; q += 2) {
+          const [x, y] = f.pts[q];
+          for (let m = 0; m < n0; m += 2) {
+            const dm = Math.min(Math.abs(m - sp0.i), n0 - Math.abs(m - sp0.i));
+            if (dm < half + 45) continue; // the stretch it replaces and its immediate neighbours
+            if (Math.hypot(base.xs[m] - x, base.ys[m] - y) < need) { hit = true; break; }
+          }
+          if (hit) break;
+          for (const o of placed) {
+            for (let r = 0; r < o.pts.length; r += 2) if (Math.hypot(o.pts[r][0] - x, o.pts[r][1] - y) < need) { hit = true; break; }
+            if (hit) break;
+          }
         }
-        const arc = Math.round((Math.PI * R) / sp);
-        for (let t = 1; t <= arc; t++) {
-          lh += (side * Math.PI) / arc;
-          lx += Math.cos(lh) * ((Math.PI * R) / arc);
-          ly += Math.sin(lh) * ((Math.PI * R) / arc);
-          pts.push([lx, ly]);
-        }
-        side = -side;
+        if (!hit) { placed.push(f); ok = true; break; }
       }
-      // a last straight so the base road resumes cleanly
-      for (let t = 1; t <= 6; t++) {
-        lx += Math.cos(lh) * sp;
-        ly += Math.sin(lh) * sp;
-        pts.push([lx, ly]);
-      }
-      const cs = Math.cos(h), sn = Math.sin(h);
-      const bx = base.xs[i] + ox, by = base.ys[i] + oy;
-      for (const [px, py] of pts) {
-        out.xs.push(bx + px * cs - py * sn);
-        out.ys.push(by + px * sn + py * cs);
-      }
-      // the base road carries on from here, but shifted to where the switchback ended (6 steps of road are skipped)
-      const ex = lx * cs - ly * sn, ey = lx * sn + ly * cs;
-      ox += ex - 6 * sp * cs;
-      oy += ey - 6 * sp * sn;
-      // the 6 road points the switchback's last straight stands in for
-      prev = i + 7;
+      if (!ok) { bad = true; break; }
     }
-    for (let k = prev; k < n0; k++) {
-      out.xs.push(base.xs[k] + ox);
-      out.ys.push(base.ys[k] + oy);
+    if (bad) continue;
+    // splice them in
+    const xs = [];
+    const ys = [];
+    let k = 0;
+    placed.sort((p, q) => p.sIdx - q.sIdx);
+    let wrapBad = false;
+    for (const f of placed) {
+      if (f.sIdx < k || f.eIdx < f.sIdx) { wrapBad = true; break; }
+      for (; k < f.sIdx; k++) { xs.push(base.xs[k]); ys.push(base.ys[k]); }
+      for (const [x, y] of blendJoins(base, tang, f, n0)) { xs.push(x); ys.push(y); }
+      k = f.eIdx;
     }
-    // close the loop: spread what is left over evenly along the whole road
-    const m = out.xs.length;
-    const gx = out.xs[0] - (out.xs[m - 1] + (base.xs[0] - base.xs[n0 - 1]));
-    const gy = out.ys[0] - (out.ys[m - 1] + (base.ys[0] - base.ys[n0 - 1]));
-    const xs = new Array(m);
-    const ys = new Array(m);
-    for (let k = 0; k < m; k++) {
-      xs[k] = out.xs[k] + (gx * k) / m;
-      ys[k] = out.ys[k] + (gy * k) / m;
-    }
+    if (wrapBad) continue;
+    for (; k < n0; k++) { xs.push(base.xs[k]); ys.push(base.ys[k]); }
     const path = resample(xs, ys, SPACING);
-    if (minTurnRadius(path.xs, path.ys) < minRadius) continue;
-    const gap = loopGap(path.xs, path.ys, path.spacing, roadWidth);
-    if (globalThis.__HP_DEBUG) console.log('attempt', attempt, 'R', Math.round(minTurnRadius(path.xs, path.ys)), 'gap', Math.round(gap), 'hp', countHairpins(path.xs, path.ys, path.spacing), 'len', Math.round(path.spacing * path.xs.length));
-    if (gap <= roadWidth + 2 * 14 + 70) continue;
+    if (minTurnRadius(path.xs, path.ys) < minRadius * 0.96) continue;
+    if (loopGap(path.xs, path.ys, path.spacing, roadWidth) <= roadWidth + 2 * 14 + 70) continue;
     const hp = countHairpins(path.xs, path.ys, path.spacing);
-    if (hp >= 4) return path;
-    if (hp >= 2 && !fallback) fallback = path;
+    const len = path.spacing * path.xs.length;
+    if (hp >= 5 && len >= lenLo && len <= lenHi) return path;
+    const score = (hp >= 5 ? 0 : 1e5) + Math.abs(len - (lenLo + lenHi) / 2);
+    if (hp >= 2 && (!fallback || score < fallback.score)) fallback = Object.assign(path, { score });
   }
   return fallback;
 }
@@ -296,13 +356,13 @@ export function generateTrack(dayKey) {
   return track;
 }
 
-function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH, twisty = false) {
+function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH, twisty = false, fit = 1, depth = 0, calm = false) {
   const minRadius = roadWidth > TRACK_WIDTH ? WIDE_MIN_RADIUS : MIN_RADIUS;
   const rng = mulberry32(hashString((cfg ? 'driftle2:' : 'driftle:') + dayKey));
   const dir = rng() < 0.5 ? 1 : -1;
   const size = cfg ? cfg.size : 1;
-  const rx = (1750 + rng() * 300) * size;
-  const ry = (1150 + rng() * 250) * size;
+  const rx = (1750 + rng() * 300) * size * fit;
+  const ry = (1150 + rng() * 250) * size * fit;
   const kmax = cfg ? 7 + Math.round((size - 1) * 3) : 7; // bigger maps get more corners, not just longer straights
   const harmonics = [];
   for (let k = 2; k <= kmax; k++) {
@@ -310,7 +370,7 @@ function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH, twisty = false)
   }
   // twisty days: extra small, fast wiggles that are NOT scaled back, so straights get bends in them
   const wig = [];
-  if (twisty) for (let k = kmax + 2; k <= kmax + 9; k++) wig.push({ k, amp: (WIG / k) * (0.6 + 0.8 * rng()), phase: rng() * Math.PI * 2 });
+  if (twisty) for (let k = kmax + 2; k <= kmax + 9; k++) wig.push({ k, amp: (WIG / k) * (0.6 + 0.8 * rng()) * (calm ? 0.25 : 1), phase: rng() * Math.PI * 2 });
   const adj = cfg && BIOMES[cfg.biome].adjectives ? BIOMES[cfg.biome].adjectives : ADJECTIVES;
   const nou = cfg && BIOMES[cfg.biome].nouns ? BIOMES[cfg.biome].nouns : NOUNS;
   const name = `${adj[Math.floor(rng() * adj.length)]} ${nou[Math.floor(rng() * nou.length)]}`;
@@ -335,11 +395,20 @@ function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH, twisty = false)
       dy.push(Math.sin(ang) * ry * r);
     }
     best = resample(dx, dy, SPACING);
-    if (twisty) best = relaxTightSpots(best, minRadius);
+    if (twisty) best = relaxTightSpots(best, minRadius + 20);
     if (minTurnRadius(best.xs, best.ys) >= minRadius) break;
   }
 
-  if (twisty) best = addHairpins(best, rng, minRadius, roadWidth) || best;
+  if (twisty) {
+    // aim for a 1:00-1:10 lap (30-35k px of road); fingers add length, so the plain loop is redrawn smaller or bigger first
+    const baseLen = best.spacing * best.xs.length;
+    const want = 17500;
+    if (depth < 2 && Math.abs(baseLen - want) > 1500) return buildTrack(dayKey, cfg, roadWidth, twisty, fit * (want / baseLen), depth + 1, calm);
+    const withFingers = addFingers(best, rng, minRadius, roadWidth, 30000, 35500);
+    // a base road too bendy to splice hairpins into: redraw it calmer (the hairpins will supply the corners)
+    if (!withFingers && !calm) return buildTrack(dayKey, cfg, roadWidth, twisty, fit, 0, true);
+    best = withFingers || best;
+  }
   let { xs, ys } = best;
   const n = xs.length;
 
