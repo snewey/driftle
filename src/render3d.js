@@ -490,6 +490,7 @@ export class Renderer {
     this.gl.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.shiftApplied = -1; // re-apply the home-screen picture shift for the new size
   }
 
   // ---- world ----
@@ -916,11 +917,19 @@ export class Renderer {
     // on hilly days the camera rides the ground height (smoothed so it doesn't bob over every bump)
     const gy = this.terrain ? this.terrain.heightAt(c.x, c.y) : 0;
     this.camBase += (gy - this.camBase) * (1 - Math.exp(-6 * dt));
+    // home screen: slide the picture right so the car sits beside the menu column, not behind it
+    const wantShift = this.orbit && this.homeLayout && window.innerWidth > 900 ? 0.2 : 0;
+    this.shiftS = (this.shiftS || 0) + (wantShift - (this.shiftS || 0)) * (1 - Math.exp(-5 * dt));
+    if (Math.abs(this.shiftS - (this.shiftApplied || 0)) > 0.0005) {
+      const w = window.innerWidth, h = window.innerHeight;
+      if (this.shiftS < 0.001) { this.camera.clearViewOffset(); this.shiftS = 0; } else this.camera.setViewOffset(w, h, -this.shiftS * w, 0, w, h);
+      this.shiftApplied = this.shiftS;
+    }
     if (this.orbit) {
       this.orbitT += dt * 0.16;
-      const R = 390;
-      cam.position.set(c.x + Math.cos(this.orbitT) * R, 120 + this.camBase, c.y + Math.sin(this.orbitT) * R);
-      cam.lookAt(c.x, 40 + gy, c.y);
+      const R = this.homeLayout ? 215 : 390; // the home screen gets a closer look at the car
+      cam.position.set(c.x + Math.cos(this.orbitT) * R, (this.homeLayout ? 62 : 120) + this.camBase, c.y + Math.sin(this.orbitT) * R);
+      cam.lookAt(c.x, (this.homeLayout ? 22 : 40) + gy, c.y);
       this.setFov(52, dt);
     } else {
       const fwd = c.vx * cos + c.vy * sin;

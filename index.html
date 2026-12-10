@@ -155,30 +155,46 @@
       </section>
 
       <section id="home" class="panel hidden">
-        <header>
-          <h1>DRIFT<span>LE</span></h1>
-          <p class="tag">One track a day. One shot at the top. Drift it.</p>
-        </header>
-        <div class="home-grid">
-          <div class="home-today">
-            <div class="label">TODAY'S TRACK</div>
-            <div id="home-track" class="big">...</div>
-            <div id="home-day" class="muted"></div>
-            <canvas id="home-map" width="360" height="240"></canvas>
-            <div class="muted">New track in <b id="home-timer">--:--:--</b></div>
+        <div class="hm-col">
+          <div class="hm-brand">
+            <h1>DRIFT<span>LE</span></h1>
+            <div id="home-date" class="hm-chip">DAILY STAGE</div>
           </div>
-          <div class="home-actions">
-            <button id="home-play" class="btn primary">PLAY TODAY'S TRACK <small>[Enter]</small></button>
-            <button id="home-garage" class="btn" type="button">GARAGE <small>customise your car</small></button>
-            <button id="home-archive" class="btn" type="button">PAST TRACKS <small>last 14 days</small></button>
-            <div id="account" class="account hidden">
-              <span id="account-text" class="tiny"></span>
-              <div id="coin-badge" class="coin-badge hidden"></div>
-              <div class="ghost-btns">
-                <button id="account-btn" class="chip-inline" type="button">SIGN IN</button>
-              </div>
-            </div>
 
+          <div class="hm-card">
+            <div class="hm-card-top">
+              <div class="hm-card-text">
+                <div class="hm-kicker">TODAY'S STAGE</div>
+                <div id="home-track" class="hm-title">...</div>
+                <div id="home-day" class="hm-sub"></div>
+              </div>
+              <canvas id="home-map" width="360" height="240"></canvas>
+            </div>
+            <div class="hm-timer">NEW STAGE IN <b id="home-timer">--:--:--</b></div>
+            <div class="hm-rule"></div>
+            <div class="hm-kicker">TOP DRIVERS TODAY</div>
+            <ol id="home-lb" class="hm-lb"><li class="empty">Loading...</li></ol>
+          </div>
+
+          <button id="home-play" class="hm-play" type="button"><span>PLAY TODAY'S TRACK <small>[Enter]</small></span><i aria-hidden="true">&#10095;</i></button>
+
+          <div class="hm-tiles">
+            <button id="home-garage" class="hm-tile" type="button">
+              <svg viewBox="0 0 48 32" aria-hidden="true"><path d="M5 22v-5l5-1 6-8h16l7 8 5 1v5h-4a5 5 0 0 0-10 0H19a5 5 0 0 0-10 0z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="14" cy="23" r="3" fill="currentColor"/><circle cx="38" cy="23" r="3" fill="currentColor"/></svg>
+              <b>GARAGE</b><small>customise your car</small>
+            </button>
+            <button id="home-archive" class="hm-tile" type="button">
+              <svg viewBox="0 0 48 32" aria-hidden="true"><path d="M8 4v26M8 6h26l-5 7 5 7H8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+              <b>PAST TRACKS</b><small>last 14 days</small>
+            </button>
+          </div>
+        </div>
+
+        <div id="account" class="account hm-account hidden">
+          <span id="account-text" class="tiny"></span>
+          <div id="coin-badge" class="coin-badge hidden"></div>
+          <div class="ghost-btns">
+            <button id="account-btn" class="chip-inline" type="button">SIGN IN</button>
           </div>
         </div>
       </section>

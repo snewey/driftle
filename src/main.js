@@ -164,7 +164,8 @@ function setupMenu() {
   $('name-input').value = getSavedName();
   $('day-label').textContent += ' · ' + renderer.themeName + ' · ' + track.laps + (track.laps === 1 ? ' lap' : ' laps');
   $('home-track').textContent = track.name;
-  $('home-day').textContent = $('day-label').textContent;
+  $('home-day').textContent = $('day-label').textContent.replace(/^[^,]*, /, '');
+  $('home-date').textContent = new Date(dayKey + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '').toUpperCase() + (isArchive ? ' · PRACTICE' : ' · DAILY STAGE');
   const pv = $('preview');
   pv.getContext('2d').drawImage(previewMap.base, 0, 0);
   $('home-map').getContext('2d').drawImage(previewMap.base, 0, 0);
@@ -282,6 +283,25 @@ async function refreshMenuData() {
     else pic.classList.add('none');
     li.append(rk, pic, who, time, gap);
     list.appendChild(li);
+  });
+
+  // home screen: the top three, as a short clean list
+  const hl = $('home-lb');
+  hl.innerHTML = '';
+  if (!board.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = isArchive ? 'Nobody posted a time on this day.' : 'No runs yet today. Be the first.';
+    hl.appendChild(li);
+  }
+  board.slice(0, 3).forEach((r, idx) => {
+    const li = document.createElement('li');
+    if (r.isYou && boardKind === 'online') li.className = 'you';
+    li.innerHTML = '<span class="rk"></span><span class="who"></span><b class="tm"></b>';
+    li.children[0].textContent = String(boardKind === 'online' ? r.rank : idx + 1);
+    li.children[1].textContent = r.name;
+    li.children[2].textContent = fmt(r.timeMs);
+    hl.appendChild(li);
   });
 }
 
@@ -599,6 +619,7 @@ function frame(now) {
     boosting: c.boostT > 0,
   });
   renderer.orbit = state === 'menu';
+  renderer.homeLayout = homeVisible();
   renderer.update(real, vsim);
   renderer.draw(vsim, ghostPose);
   if (state !== 'menu') updateHud(ghostPose);
