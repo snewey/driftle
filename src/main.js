@@ -386,6 +386,7 @@ async function startRace() {
   acc = 0;
   countdown = 3;
   state = 'countdown';
+  show('home', false);
   show('menu', false);
   show('finish', false);
   show('hud', true);
@@ -404,7 +405,8 @@ function toMenu() {
   ghost = null;
   show('hud', false);
   show('finish', false);
-  showTrackScreen();
+  if (isArchive) showTrackScreen();
+  else showHome(); // back to the clean home screen
   setBanner('');
   refreshMenuData();
 }
@@ -661,7 +663,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!$('archive').classList.contains('hidden')) return;
-  if (e.code === 'Enter' && state === 'menu') (homeVisible() ? showTrackScreen() : startRace());
+  if (e.code === 'Enter' && state === 'menu') (homeVisible() && isArchive ? showTrackScreen() : startRace());
   else if (e.code === 'Escape' && state === 'menu') {
     if (!homeVisible()) showHome();
   } else if (e.code === 'KeyR' && state !== 'menu') startRace();
@@ -1088,8 +1090,10 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('mockgarage'
 // ---- home screen and past tracks ---------------------------------------------
 $('home-play').addEventListener('click', () => {
   if (isArchive) location.href = location.pathname;
-  else showTrackScreen();
+  else startRace(); // straight into the countdown: no second screen
 });
+// the old track screen (leaderboard, replays, rival ghosts, driver name) is still one tap away
+$('home-board').addEventListener('click', showTrackScreen);
 $('menu-home').addEventListener('click', showHome);
 if (!onlineAvailable && !(import.meta.env.DEV && new URLSearchParams(location.search).has('mockgarage'))) $('home-garage').classList.add('hidden');
 $('home-archive').addEventListener('click', openArchive);
