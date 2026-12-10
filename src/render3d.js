@@ -6,6 +6,7 @@ import { PHYS } from './sim.js';
 import { buildCar } from './car.js';
 import { DEFAULT_LOADOUT } from './catalog.js';
 import { CANYON_THEME, buildCanyonTerrain, buildCanyonProps } from './canyon.js';
+import { itemById } from './catalog.js';
 import { BIOME_THEMES, biomeGroundTexture, drawStars, buildBiomeProps, buildWater, Snowfall } from './biome-art.js';
 
 // The sim works in a flat 2D plane (x, y, heading a). Here that maps onto the ground plane:
@@ -13,7 +14,8 @@ import { BIOME_THEMES, biomeGroundTexture, drawStars, buildBiomeProps, buildWate
 // One unit is roughly 8 cm, so the car is 56 long and the road is 160 wide.
 
 const SKID_MAX = 2400;
-const SMOKE_MAX = 140;
+const SMOKE_MAX = 280;
+const DUST = new THREE.Color(0xe2d6c8);
 const ROAD_Y = 0.4;
 const KERB_Y = 0.7;
 const LINE_Y = 0.9;
@@ -879,14 +881,25 @@ export class Renderer {
     this.skidDirty = true;
   }
 
-  spawnSmoke(x, z, vx, vz) {
+  /** The colour of the player's tyre smoke: their flame colour (rainbow cycles through every hue). */
+  smokeTint(out) {
+    const f = itemById(this.loadout && this.loadout.flame);
+    if (f && f.rainbow) return out.setHSL((performance.now() / 1800) % 1, 0.9, 0.6);
+    return out.set(f && f.outer != null ? f.outer : 0xff9f43);
+  }
+
+  spawnSmoke(x, z, vx, vz, power = 1) {
     const p = this.smoke[this.smokeNext];
     this.smokeNext = (this.smokeNext + 1) % SMOKE_MAX;
-    p.life = p.max = 0.7 + Math.random() * 0.5;
-    p.r = (this.track.slide ? 24 : 16) + Math.random() * (this.track.slide ? 20 : 12);
-    p.vx = (Math.random() - 0.5) * 40 - vx * 0.06;
-    p.vz = (Math.random() - 0.5) * 40 - vz * 0.06;
-    p.vy = 14 + Math.random() * 16;
+    p.life = p.max = 0.8 + Math.random() * 0.7;
+    p.r = (this.track.slide ? 20 : 15) * (0.8 + 0.6 * power) + Math.random() * (this.track.slide ? 14 : 10);
+    p.vx = (Math.random() - 0.5) * 46 - vx * 0.08;
+    p.vz = (Math.random() - 0.5) * 46 - vz * 0.08;
+    p.vy = 12 + Math.random() * 18;
+    // coloured at the tyre, fading to plain dust as it drifts away
+    p.tint = p.tint || new THREE.Color();
+    this.smokeTint(p.tint);
+    p.rich = 0.8 + 0.2 * Math.min(1, power);
     p.s.position.set(x, 12 + this.hy(x, z), z);
     p.s.visible = true;
   }
@@ -942,13 +955,14 @@ export class Renderer {
     const onRoad = sim.dist <= this.track.halfWidth + 20;
     if (c.drifting && speed > 120 && onRoad) {
       for (let s = -1; s <= 1; s += 2) {
-        const wx = c.x - cos * 20 - sin * 11 * s;
-        const wz = c.y - sin * 20 + cos * 11 * s;
+        const wx = c.x - cos * 24 - sin * 11 * s;
+        const wz = c.y - sin * 24 + cos * 11 * s;
         const i = s < 0 ? 0 : 1;
         const lw = this.lastWheel[i];
         if (lw) this.addSkid(lw.x, lw.z, wx, wz);
         this.lastWheel[i] = { x: wx, z: wz };
-        if (Math.random() < 0.8) this.spawnSmoke(wx, wz, c.vx, c.vy);
+        const pw = Math.min(1, Math.abs(Math.sin(c.beta || 0)) * 2 + 0.25);
+        for (let k = 0; k < 2; k++) if (Math.random() < 0.55 + 0.4 * pw) this.spawnSmoke(wx + (Math.random() - 0.5) * 6, wz + (Math.random() - 0.5) * 6, c.vx, c.vy, pw);
       }
     } else {
       this.lastWheel = [null, null];
@@ -969,7 +983,8 @@ export class Renderer {
       p.s.position.x += p.vx * dt;
       p.s.position.y += p.vy * dt;
       p.s.position.z += p.vz * dt;
-      p.s.material.opacity = a * 0.5;
+      p.s.material.opacity = Math.min(1, a * (p.tint ? 0.85 : 0.5));
+      if (p.tint) p.s.material.color.copy(DUST).lerp(p.tint, Math.max(0, p.rich * Math.sqrt(a) * a));
       const sc = p.r * (1 + (1 - a) * 2.2);
       p.s.scale.set(sc, sc, 1);
       // keep the puff above the road so the ground never slices it off
@@ -1031,7 +1046,11 @@ export class Renderer {
     this.lastFwd = fwdNow;
     const pt = slide ? Math.max(-0.05, Math.min(0.05, -acc * 0.00008)) : 0;
     this.pitch = (this.pitch || 0) + (pt - (this.pitch || 0)) * (1 - Math.exp(-8 * dtp));
-    this.poseCar(this.car, c.x, c.y, c.a, c.steer, roll, this.spin, this.pitch);
+    // body roll and the front wheels' angle ease toward their targets so nothing twitches from frame to frame
+    const kk = 1 - Math.exp(-14 * dtp);
+    this.rollS = (this.rollS || 0) + (roll - (this.rollS || 0)) * kk;
+    this.steerS = (this.steerS || 0) + (c.steer - (this.steerS || 0)) * (1 - Math.exp(-22 * dtp));
+    this.poseCar(this.car, c.x, c.y, c.a, this.steerS, this.rollS, this.spin, this.pitch);
     this.car.update(performance.now() / 1000);
     this.car.setBoost(c.boostT > 0);
 

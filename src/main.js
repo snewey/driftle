@@ -343,6 +343,7 @@ async function startRace() {
     $('name-input').value = getSavedName();
   } else $('name-input').value = account.name;
   sim = new Sim(track, track.laps);
+  prevCar = null;
   if (driftScore) driftScore.reset();
   renderer.reset(sim);
   ghost = null;
@@ -377,6 +378,7 @@ function toMenu() {
   showMyCar();
   show('replay', false);
   sim = new Sim(track, track.laps);
+  prevCar = null;
   if (driftScore) driftScore.reset();
   renderer.reset(sim);
   ghost = null;
@@ -524,6 +526,26 @@ function updateHud(ghostPose) {
 }
 
 // ---- main loop -----------------------------------------------------------
+// Smooth motion: the car's pose one physics step ago, and a view of the sim whose car is blended toward it.
+let prevCar = null;
+function snapCar(c) {
+  prevCar = { x: c.x, y: c.y, a: c.a, steer: c.steer };
+}
+function viewSim(alpha) {
+  const c = sim.car;
+  if (!prevCar || alpha >= 1 || Math.hypot(c.x - prevCar.x, c.y - prevCar.y) > 200) return sim; // first step, or a respawn jump
+  let da = c.a - prevCar.a;
+  da -= Math.round(da / (Math.PI * 2)) * Math.PI * 2; // shortest way round
+  const view = Object.assign({}, c);
+  view.x = prevCar.x + (c.x - prevCar.x) * alpha;
+  view.y = prevCar.y + (c.y - prevCar.y) * alpha;
+  view.a = prevCar.a + da * alpha;
+  view.steer = prevCar.steer + (c.steer - prevCar.steer) * alpha;
+  const v = Object.create(sim);
+  v.car = view;
+  return v;
+}
+
 function frame(now) {
   const real = Math.min(0.1, (now - lastNow) / 1000);
   lastNow = now;
@@ -552,6 +574,7 @@ function frame(now) {
   } else if (state === 'racing') {
     acc += real;
     while (acc >= DT && !sim.finished) {
+      snapCar(sim.car); // remember where the car was, so the picture can glide between physics steps
       sim.step(input);
       acc -= DT;
     }
@@ -559,7 +582,10 @@ function frame(now) {
   }
   if (bannerUntil && now > bannerUntil) setBanner('');
 
-  const ghostPose = ghost && ghostOn ? ghost.at(sim.time) : null;
+  // the physics runs in fixed steps; the picture is drawn between the last two, so motion is smooth at any frame rate
+  const alpha = state === 'racing' && !sim.finished ? Math.min(1, Math.max(0, acc / DT)) : 1;
+  const vsim = viewSim(alpha);
+  const ghostPose = ghost && ghostOn ? ghost.at(sim.time + (alpha < 1 ? alpha * DT : 0)) : null;
   const c = sim.car;
   const spd = Math.hypot(c.vx, c.vy);
   const fwd = c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a);
@@ -573,8 +599,8 @@ function frame(now) {
     boosting: c.boostT > 0,
   });
   renderer.orbit = state === 'menu';
-  renderer.update(real, sim);
-  renderer.draw(sim, ghostPose);
+  renderer.update(real, vsim);
+  renderer.draw(vsim, ghostPose);
   if (state !== 'menu') updateHud(ghostPose);
   if (IS_TOUCH) $('touch').classList.toggle('hidden', !(state === 'countdown' || state === 'racing'));
   requestAnimationFrame(frame);
