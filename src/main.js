@@ -1016,6 +1016,18 @@ async function doAuth() {
     $('auth-go').disabled = false;
   }
 }
+if (!onlineAvailable) {
+  // no database in this build (e.g. the test page): keep the sign-in button visible and say why it can't work here
+  $('account').classList.remove('hidden');
+  $('account-btn').addEventListener('click', () => {
+    setAuthMode('in');
+    authMsg('Sign-in is only connected on the live site. This test page has no database, so times stay on this device.', true);
+    $('auth').classList.remove('hidden');
+  });
+  $('auth-go').addEventListener('click', () => authMsg('Sign-in is only connected on the live site.', true));
+  $('auth-close').addEventListener('click', () => $('auth').classList.add('hidden'));
+  $('auth-switch').addEventListener('click', () => setAuthMode(authMode === 'in' ? 'up' : 'in'));
+}
 if (onlineAvailable) {
   $('account').classList.remove('hidden');
   $('account-btn').addEventListener('click', async () => {
