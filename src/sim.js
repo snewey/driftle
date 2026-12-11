@@ -70,7 +70,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.62, hold: 2.4, yawGain: 1.4, slipDrag: 2.6, kick: 0.2, kickTime: 0.5, enterDelay: 0.4, liftKeep: 0.2, yawEase: 3.5, wantEase: 4.5, brakeKeep: 0.75, brake: 460, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 4.5, preGrip: 1.9, driftScrub: 0.3, gripRecover: 4.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.62, hold: 2.4, yawGain: 1.4, slipDrag: 2.6, kick: 0.2, kickTime: 0.5, enterDelay: 0.4, liftKeep: 0.2, yawEase: 3.5, wantEase: 4.5, brakeKeep: 0.75, brakeSlide: 1.4, brake: 460, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 4.5, preGrip: 1.9, driftScrub: 0.3, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -330,7 +330,8 @@ export class Sim {
       if (autoSlide && c.drifting && !inp.handbrake && dir > 0) {
         // settle toward the slip angle the steering asks for: more lock = deeper slide, centred = straightens out
         let want = -c.steer * Q.maxAngle * (0.4 + 0.6 * Math.min(1, speed0 / P.maxSpeed));
-        if (rallyFeel && !inp.throttle) want *= inp.brake ? Q.brakeKeep : Q.liftKeep; // ease off the gas and the tail comes back
+        if (rallyFeel && inp.brake) want *= Q.brakeSlide; // brake while steering: the car slides out wider (Rally Run)
+        else if (rallyFeel && !inp.throttle) want *= Q.liftKeep; // ease off the gas and the tail comes back
         if (rallyFeel) {
           // the asked-for angle changes smoothly, so lifting or turning the wheel never yanks the car to a new angle
           if (c.wantS === undefined) c.wantS = c.beta;
@@ -356,7 +357,7 @@ export class Sim {
       // breaks into a slide on the throttle, or by lifting off mid-corner (the tail comes round either way)
       // Rally feel: the car turns on its tyres first and only lets go after the wheel has been held over for a moment
       if (rallyFeel) c.enterT = sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer ? (c.enterT || 0) + DT : 0;
-      const kick = autoSlide && (rallyFeel || !inp.brake) && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer && (!rallyFeel || c.enterT >= Q.enterDelay);
+      const kick = autoSlide && (rallyFeel || !inp.brake) && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer && (!rallyFeel || c.enterT >= Q.enterDelay || (inp.brake && Math.abs(c.steer) > Q.enterSteer)); // braking while steering throws the tail out at once
       if (!c.drifting) {
         if (
           sp > P.driftMinSpeed &&
@@ -414,7 +415,7 @@ export class Sim {
       if (!c.drifting && !inp.handbrake) {
         // cornering without drifting scrubs speed: sliding is the fast way round
         vf -= Math.max(vf, 0) * Math.abs(c.steer) * Math.min(1, speed0 / P.maxSpeed) * P.scrub * DT;
-      } else if (rallyFeel && c.drifting) {
+      } else if (rallyFeel && c.drifting && !inp.brake) {
         // Rally Run feel: a slide costs real speed (about 40% over a one-second slide) and the car gets it back on the straight
         vf -= Math.max(vf, 0) * Q.driftScrub * DT;
       }
@@ -435,7 +436,7 @@ export class Sim {
         const b = Math.atan2(vl, vf);
         const s = Math.hypot(vf, vl);
         const b2 = b * Math.exp(-grip * DT);
-        const s2 = s * (1 - (autoSlide ? Q.slipDrag : P.slipDrag) * Math.sin(b) * Math.sin(b) * DT);
+        const s2 = s * (1 - (autoSlide ? Q.slipDrag * (rallyFeel && inp.brake ? 0.35 : 1) : P.slipDrag) * Math.sin(b) * Math.sin(b) * DT);
         vf = s2 * Math.cos(b2);
         vl = s2 * Math.sin(b2);
       } else {

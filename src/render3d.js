@@ -938,8 +938,11 @@ export class Renderer {
       this.yaw += wrap(target - this.yaw) * (1 - Math.exp(-7 * dt));
       const yc = Math.cos(this.yaw);
       const ys = Math.sin(this.yaw);
-      const dist = this.track.slide ? 150 + 45 * sf : 122 + 42 * sf; // slide days: a higher, further chase camera so the slide shows
-      const h = this.track.slide ? 76 + 14 * sf : 46 + 12 * sf;
+      // slide days: Rally Run style chase camera. Further back and higher so the car sits small and low on the screen
+      // with lots of road ahead; on a tall phone screen it pulls back more so the car is not huge.
+      const rk = this.track.slide ? (cam.aspect < 0.9 ? 1.55 : 1.2) : 1;
+      const dist = this.track.slide ? (150 + 45 * sf) * rk : 122 + 42 * sf;
+      const h = this.track.slide ? (76 + 14 * sf) * rk : 46 + 12 * sf;
       const shake = (c.boostT > 0 ? 1.4 : 0) + this.shakeT * 16;
       this.shakeT = Math.max(0, this.shakeT - dt * 2.5);
       const px = c.x - yc * dist + (Math.random() - 0.5) * shake;
@@ -951,7 +954,7 @@ export class Renderer {
         ly += this.terrain.heightAt(c.x + yc * 80, c.y + ys * 80) * 0.6 + this.camBase * 0.4; // look at where the road goes
       }
       cam.position.set(px, py, pz);
-      cam.lookAt(c.x + yc * 80, ly, c.y + ys * 80);
+      cam.lookAt(c.x + yc * (this.track.slide ? 80 * (cam.aspect < 0.9 ? 1.6 : 1.2) : 80), ly, c.y + ys * (this.track.slide ? 80 * (cam.aspect < 0.9 ? 1.6 : 1.2) : 80));
       this.setFov(60 + 15 * Math.min(1, sf) + (c.boostT > 0 ? 8 : 0), dt);
     }
 
