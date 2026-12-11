@@ -70,7 +70,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.26, kickTime: 0.32, enterDelay: 0.4, liftKeep: 0.2, yawEase: 5, wantEase: 4.5, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.2, kickTime: 0.5, enterDelay: 0.4, liftKeep: 0.2, yawEase: 3.5, wantEase: 4.5, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 4.5, preGrip: 1.9, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -420,6 +420,8 @@ export class Sim {
       let grip = c.drifting ? P.gripDrift : P.gripNormal;
       if (autoSlide && c.drifting) grip = inp.brake ? Q.gripBrake : inp.throttle ? Q.gripSlide : Q.gripLift;
       if (inp.handbrake) grip = P.gripHandbrake;
+      // Rally feel: the tyres start to give a little while the wheel is held over, before the slide proper begins
+      if (rallyFeel && !c.drifting && c.enterT > 0) grip += (Q.gripSlide * Q.preGrip - grip) * Math.min(1, c.enterT / Q.enterDelay);
       if (rallyFeel) {
         // ease the tyres between grip and slide instead of snapping: no jolt when a slide starts or ends
         if (c.gripS === undefined) c.gripS = grip;
