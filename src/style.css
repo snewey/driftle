@@ -353,3 +353,24 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 #leaderboard li.far { margin-top:10px; position:relative; }
 #leaderboard li.far::before { content:''; position:absolute; left:8px; right:8px; top:-7px; border-top:2px dashed rgba(255,255,255,.22); }
 .guest-line { font-weight:700; margin-bottom:4px; }
+
+/* result card (new style, matches the home screen) */
+#finish.panel { background:none; border:0; box-shadow:none; backdrop-filter:none; width:min(430px,92vw); font-family:'Arial Narrow','Roboto Condensed','Helvetica Neue',Arial,sans-serif; }
+.fin-card { background:#f1ebe1; color:#15110e; padding:22px 24px 18px; text-align:center; clip-path:polygon(0 1.5%,2% 0,100% 1%,99.2% 100%,1% 98.6%); filter:drop-shadow(0 12px 22px rgba(0,0,0,.4)); }
+.fin-label { font-weight:900; letter-spacing:.3em; font-size:12px; color:#e5352b; }
+.fin-time { font-size:clamp(44px,12vw,64px); font-weight:900; font-variant-numeric:tabular-nums; line-height:1.05; margin:4px 0; }
+.fin-card .sub { font-weight:800; letter-spacing:.06em; text-transform:uppercase; font-size:13px; }
+.fin-card .sub.good { color:#1f8a3b; } .fin-card .sub.bad { color:#c0281f; }
+.fin-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:14px 0 8px; border-top:2px solid #15110e; border-bottom:2px solid #15110e; padding:10px 0; }
+.fin-stats span { display:block; font-size:10px; font-weight:800; letter-spacing:.16em; opacity:.65; }
+.fin-stats b { font-size:22px; font-weight:900; font-variant-numeric:tabular-nums; }
+.fin-card #finish-laps { color:#15110e; font-size:13px; margin:6px 0; }
+.fin-note { font-size:12px; opacity:.75; min-height:1em; }
+.fin-card .coins-box { background:rgba(0,0,0,.06); border-color:#b88a00; color:#15110e; text-align:left; }
+.fin-card .coins-box b { color:#9a6b00; }
+.fin-card .muted { color:#15110e; opacity:.7; }
+.fin-btns { display:flex; gap:12px; margin-top:16px; }
+.fin-play, .fin-menu { cursor:pointer; border:0; font:900 22px/1 'Arial Narrow','Roboto Condensed',Arial,sans-serif; letter-spacing:.03em; text-transform:uppercase; padding:17px 18px; filter:drop-shadow(0 6px 0 rgba(0,0,0,.3)); clip-path:polygon(0 8%,2% 0,100% 5%,98.6% 100%,1.5% 94%); transition:transform .12s; }
+.fin-play { flex:2; background:#e5352b; color:#fff; } .fin-menu { flex:1; background:#111; color:#fff; font-size:17px; }
+.fin-play:hover, .fin-menu:hover { transform:translateY(-2px); }
+.fin-play small, .fin-menu small { font-size:11px; opacity:.7; margin-left:6px; }

@@ -68,6 +68,28 @@ export class GameAudio {
     this.skid = this.noiseLayer('bandpass', 1500, 1.2);
     this.rumble = this.noiseLayer('lowpass', 220, 0.7);
     this.wind = this.noiseLayer('highpass', 900, 0.5);
+
+    // dirt-road layers (only driven on slide days): gravel crunch = bandpassed noise chopped by a fast
+    // tremolo, loose slide = wide, lower, grittier noise that swells when the car is sideways
+    this.gravel = this.noiseLayer('bandpass', 3000, 0.7);
+    const trem = ctx.createGain();
+    trem.gain.value = 0.5;
+    this.gravel.g.disconnect();
+    this.gravel.g.connect(trem).connect(this.master);
+    this.gravelLfo = ctx.createOscillator();
+    this.gravelLfo.type = 'sawtooth';
+    this.gravelLfo.frequency.value = 30;
+    const lfoAmt = ctx.createGain();
+    lfoAmt.gain.value = 0.5;
+    this.gravelLfo.connect(lfoAmt).connect(trem.gain);
+    this.gravelLfo.start();
+    this.loose = this.noiseLayer('bandpass', 700, 0.5);
+    this.looseHi = this.noiseLayer('highpass', 4200, 0.4);
+  }
+
+  /** Slide days drive on dirt: swap the tarmac skid for gravel and a loose slide. */
+  setDirt(on) {
+    this.dirt = !!on;
   }
 
   noiseLayer(type, freq, q) {
@@ -109,6 +131,23 @@ export class GameAudio {
     for (const { o, mult } of this.osc) o.frequency.setTargetAtTime(base * mult * (s.boosting ? 1.06 : 1), t, 0.03);
     this.engFilter.frequency.setTargetAtTime(500 + this.rpm * 1700 + (s.throttle ? 500 : 0), t, 0.05);
     this.engGain.gain.setTargetAtTime(s.active ? (s.throttle ? 0.34 : 0.2) : 0.12, t, 0.08);
+
+    if (this.dirt) {
+      const moving = s.active && s.onRoad && sp > 0.05;
+      const slide = Math.min(1, (s.drifting ? 0.6 : 0) + s.slip * 0.9);
+      // tyres on gravel: steady crunch that gets faster and louder with speed
+      this.gravel.g.gain.setTargetAtTime(moving ? 0.1 + sp * 0.34 + slide * 0.12 : 0, t, 0.06);
+      this.gravel.f.frequency.setTargetAtTime(2400 + sp * 1600, t, 0.1);
+      this.gravelLfo.frequency.setTargetAtTime(18 + sp * 55, t, 0.1);
+      // looser slide: grainy sweeping noise rather than a squeal
+      this.loose.g.gain.setTargetAtTime(moving && sp > 0.12 ? slide * 0.42 : 0, t, 0.07);
+      this.loose.f.frequency.setTargetAtTime(600 + sp * 700 + slide * 500, t, 0.1);
+      this.looseHi.g.gain.setTargetAtTime(moving ? slide * slide * 0.1 : 0, t, 0.07);
+      this.skid.g.gain.setTargetAtTime(0, t, 0.05);
+      this.rumble.g.gain.setTargetAtTime(s.active && !s.onRoad ? 0.18 + sp * 0.5 : 0, t, 0.06);
+      this.wind.g.gain.setTargetAtTime(s.active ? sp * sp * 0.1 + (s.boosting ? 0.1 : 0) : 0, t, 0.1);
+      return;
+    }
 
     const skidVol = s.active && s.onRoad && s.speed > 0.15 ? Math.min(1, (s.drifting ? 0.6 : 0) + s.slip * 0.9) : 0;
     this.skid.g.gain.setTargetAtTime(skidVol * 0.32, t, 0.05);
@@ -171,6 +210,13 @@ export class GameAudio {
     const v = Math.min(1, 0.35 + impact / 600);
     this.burst(0.35, { freq: 700, vol: 0.9 * v, sweepTo: 80 });
     this.tone(110, 0.3, { type: 'sine', vol: 0.7 * v, slideTo: 40 });
+    if (this.dirt) {
+      // guardrail: heavy thud, a dull metal clang and a short scrape of grit
+      this.tone(62, 0.28, { type: 'sine', vol: 0.9 * v, slideTo: 32 });
+      this.tone(215, 0.5, { type: 'triangle', vol: 0.22 * v, slideTo: 190 });
+      this.tone(342, 0.35, { type: 'square', vol: 0.07 * v, slideTo: 300, delay: 0.01 });
+      this.burst(0.45, { freq: 1800, type: 'bandpass', vol: 0.4 * v, sweepTo: 500, delay: 0.04 });
+    }
   }
   finish() {
     [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.35, { type: 'triangle', vol: 0.3, delay: i * 0.13 }));

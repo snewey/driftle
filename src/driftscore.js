@@ -64,6 +64,9 @@ export function makeDriftScore(root) {
       live.style.opacity = '0';
       total.textContent = '';
     },
+    total() {
+      return score + (cur >= 180 ? Math.round(cur) : 0);
+    },
     crash() {
       if (cur > 60) show('CRASH', 'slide lost', true);
       cur = 0;

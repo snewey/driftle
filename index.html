@@ -265,15 +265,22 @@
       </section>
 
       <section id="finish" class="panel small-panel hidden">
-        <div class="label">FINISH</div>
-        <div id="finish-time" class="huge">0:00.000</div>
-        <div id="finish-sub" class="sub"></div>
-        <ul id="finish-laps"></ul>
-        <div id="finish-rank" class="muted"></div>
-        <div id="finish-coins" class="coins-box hidden"></div>
-        <div class="row">
-          <button id="retry-btn" class="btn primary">RACE AGAIN <small>[R]</small></button>
-          <button id="menu-btn" class="btn">MENU <small>[Esc]</small></button>
+        <div class="fin-card">
+          <div class="fin-label">RESULT</div>
+          <div id="finish-time" class="fin-time">0:00.000</div>
+          <div id="finish-sub" class="sub"></div>
+          <div class="fin-stats">
+            <div><span>RANK</span><b id="fin-rank-n">-</b></div>
+            <div><span>BEST DRIFT</span><b id="fin-drift">-</b></div>
+            <div><span>GAP TO 1ST</span><b id="fin-gap">-</b></div>
+          </div>
+          <ul id="finish-laps"></ul>
+          <div id="finish-rank" class="fin-note"></div>
+          <div id="finish-coins" class="coins-box hidden"></div>
+        </div>
+        <div class="fin-btns">
+          <button id="retry-btn" class="fin-play">PLAY AGAIN <small>[R]</small></button>
+          <button id="menu-btn" class="fin-menu">HOME <small>[Esc]</small></button>
         </div>
       </section>
     </div>

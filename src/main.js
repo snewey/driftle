@@ -57,6 +57,7 @@ if (track.slideTest) {
   tag.style.cssText = 'position:fixed;left:8px;top:8px;z-index:50;background:#ff3d71;color:#fff;font:700 12px system-ui;padding:4px 8px;border-radius:6px;pointer-events:none';
   document.body.appendChild(tag);
 }
+audio.setDirt(!!track.slide);
 const driftScore = track.slide ? makeDriftScore(document.body) : null;
 let sim = new Sim(track, track.laps);
 let ghost = null;
@@ -517,6 +518,14 @@ async function onFinish() {
     cb.textContent = onlineAvailable ? 'Could not post your time. Check your connection.' : 'Sign in to earn Drift Coins for every race and spend them in the garage.';
     cb.classList.remove('hidden');
   } else cb.classList.add('hidden');
+  $('fin-rank-n').textContent = res && res.rank ? '#' + res.rank : '-';
+  $('fin-drift').textContent = driftScore ? String(driftScore.total()) : '-';
+  const top = (cacheBoard || []).reduce((m, r) => Math.min(m, r.timeMs), Infinity);
+  const gapEl = $('fin-gap');
+  if (!isFinite(top) || track.slideTest) gapEl.textContent = '-';
+  else if (timeMs <= top) gapEl.textContent = 'FASTEST';
+  else gapEl.textContent = `+${((timeMs - top) / 1000).toFixed(3)}s`;
+  $('finish-laps').classList.toggle('hidden', laps.length < 2);
   $('finish-rank').textContent = res && res.rank ? (backend.kind === 'online' ? `Rank #${res.rank} worldwide today` : `Rank #${res.rank} in your runs today`) : backend.kind === 'online' ? 'Could not reach the leaderboard. Check your connection.' : onlineAvailable ? 'This time was NOT posted. Go back to the menu and create a free account to join the worldwide leaderboard.' : '';
   setBanner('');
   show('finish', true);
