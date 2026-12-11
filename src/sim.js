@@ -70,7 +70,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.26, kickTime: 0.32, liftKeep: 0.2, yawEase: 5, wantEase: 4.5, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.26, kickTime: 0.32, enterDelay: 0.4, liftKeep: 0.2, yawEase: 5, wantEase: 4.5, brakeKeep: 0.75, brake: 560, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 7, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -354,7 +354,9 @@ export class Sim {
       // ---- drift state and boost -----------------------------------------
       const wasDrifting = c.drifting;
       // breaks into a slide on the throttle, or by lifting off mid-corner (the tail comes round either way)
-      const kick = autoSlide && (rallyFeel || !inp.brake) && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer;
+      // Rally feel: the car turns on its tyres first and only lets go after the wheel has been held over for a moment
+      if (rallyFeel) c.enterT = sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer ? (c.enterT || 0) + DT : 0;
+      const kick = autoSlide && (rallyFeel || !inp.brake) && sp > Q.minSpeed && Math.abs(c.steer) > Q.enterSteer && (!rallyFeel || c.enterT >= Q.enterDelay);
       if (!c.drifting) {
         if (
           sp > P.driftMinSpeed &&

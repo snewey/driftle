@@ -40,30 +40,65 @@ export class GameAudio {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.noiseBuf = buf;
 
-    // engine: three oscillators through a soft clipper and a lowpass
+    // engine: a firing-pulse source (two detuned saws, a sub square and a 2nd harmonic) chopped at the cylinder
+    // rate, squashed by a soft clipper, then shaped by lowpass + exhaust resonances. Plus intake hiss and a turbo whistle.
     this.engGain = ctx.createGain();
     this.engGain.gain.value = 0;
     this.engFilter = ctx.createBiquadFilter();
     this.engFilter.type = 'lowpass';
     this.engFilter.frequency.value = 800;
+    this.engFilter.Q.value = 0.9;
+    const res1 = ctx.createBiquadFilter();
+    res1.type = 'peaking';
+    res1.frequency.value = 210;
+    res1.gain.value = 7;
+    res1.Q.value = 1.1;
+    const res2 = ctx.createBiquadFilter();
+    res2.type = 'peaking';
+    res2.frequency.value = 1150;
+    res2.gain.value = 5;
+    res2.Q.value = 1.4;
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 255) * 2 - 1) * 2.2);
+    for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 255) * 2 - 1) * 2.6);
     shaper.curve = curve;
+    const chop = ctx.createGain();
+    chop.gain.value = 0.78;
+    this.chopLfo = ctx.createOscillator();
+    this.chopLfo.type = 'sine';
+    const chopAmt = ctx.createGain();
+    chopAmt.gain.value = 0.22;
+    this.chopLfo.connect(chopAmt).connect(chop.gain);
+    this.chopLfo.start();
     this.osc = [
       ['sawtooth', 1, 0.5],
-      ['square', 0.5, 0.35],
-      ['sawtooth', 2.01, 0.2],
+      ['sawtooth', 1.006, 0.4],
+      ['square', 0.5, 0.3],
+      ['triangle', 2, 0.25],
     ].map(([type, mult, vol]) => {
       const o = ctx.createOscillator();
       o.type = type;
       const g = ctx.createGain();
       g.gain.value = vol;
-      o.connect(g).connect(shaper);
+      o.connect(g).connect(chop);
       o.start();
       return { o, mult };
     });
-    shaper.connect(this.engFilter).connect(this.engGain).connect(this.master);
+    chop.connect(shaper);
+    shaper.connect(this.engFilter).connect(res1).connect(res2).connect(this.engGain).connect(this.master);
+    // intake hiss under load
+    this.intake = this.noiseLayer('bandpass', 1400, 0.8);
+    // turbo whistle
+    this.turbo = ctx.createOscillator();
+    this.turbo.type = 'sine';
+    this.turbo.frequency.value = 2000;
+    this.turboGain = ctx.createGain();
+    this.turboGain.gain.value = 0;
+    this.turbo.connect(this.turboGain).connect(this.master);
+    this.turbo.start();
+    this.prevThrottle = false;
+    this.spool = 0;
+    this.jit = 0;
 
     this.skid = this.noiseLayer('bandpass', 1500, 1.2);
     this.rumble = this.noiseLayer('lowpass', 220, 0.7);
@@ -127,10 +162,31 @@ export class GameAudio {
     this.rpm += (rpm - this.rpm) * Math.min(1, dt * 10);
     if (!s.active) this.rpm += (0.15 - this.rpm) * k;
 
-    const base = 46 + Math.max(0, this.rpm) * 118;
+    // engine pitch: firing frequency follows rpm, with a tiny wander so it never sounds like a pure synth
+    this.jit += (Math.random() * 2 - 1 - this.jit) * Math.min(1, dt * 12);
+    const base = (38 + Math.max(0, this.rpm) * 150) * (1 + this.jit * 0.006);
     for (const { o, mult } of this.osc) o.frequency.setTargetAtTime(base * mult * (s.boosting ? 1.06 : 1), t, 0.03);
-    this.engFilter.frequency.setTargetAtTime(500 + this.rpm * 1700 + (s.throttle ? 500 : 0), t, 0.05);
-    this.engGain.gain.setTargetAtTime(s.active ? (s.throttle ? 0.34 : 0.2) : 0.12, t, 0.08);
+    this.chopLfo.frequency.setTargetAtTime(base * 0.5, t, 0.03);
+    const load = s.throttle ? 1 : 0;
+    this.engFilter.frequency.setTargetAtTime(380 + this.rpm * 1900 + load * 900, t, 0.06);
+    this.engGain.gain.setTargetAtTime(s.active ? (s.throttle ? 0.36 : 0.2) : 0.12, t, 0.08);
+    this.intake.g.gain.setTargetAtTime(s.active ? load * (0.02 + this.rpm * 0.07) : 0, t, 0.08);
+    this.intake.f.frequency.setTargetAtTime(900 + this.rpm * 1800, t, 0.1);
+
+    // turbo: spools up on the throttle, whistles higher with revs, flutters out when you lift
+    this.spool += ((s.active && s.throttle ? 1 : 0) - this.spool) * Math.min(1, dt * (s.throttle ? 1.6 : 4));
+    this.turbo.frequency.setTargetAtTime(1500 + this.rpm * 3200 * (0.5 + 0.5 * this.spool), t, 0.05);
+    this.turboGain.gain.setTargetAtTime(s.active ? this.spool * this.rpm * this.rpm * 0.022 : 0, t, 0.08);
+    if (s.active && this.prevThrottle && !s.throttle && this.spool > 0.45 && this.rpm > 0.45) {
+      // blow-off valve
+      this.burst(0.4, { freq: 4200, type: 'bandpass', vol: 0.2 * this.spool, sweepTo: 1600 });
+    }
+    // overrun pops and burbles when you are off the gas at high revs
+    if (s.active && !s.throttle && this.rpm > 0.5 && sp > 0.3 && Math.random() < dt * 7) {
+      this.burst(0.07, { freq: 320 + Math.random() * 300, type: 'lowpass', vol: 0.3 + Math.random() * 0.2, sweepTo: 90 });
+      this.tone(80 + Math.random() * 30, 0.09, { type: 'sine', vol: 0.25, slideTo: 45 });
+    }
+    this.prevThrottle = !!s.throttle;
 
     if (this.dirt) {
       const moving = s.active && s.onRoad && sp > 0.05;
