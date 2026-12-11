@@ -39,6 +39,8 @@
         <div id="banner"></div>
       </div>
 
+      <div id="hint" class="hidden"></div>
+
       <div id="touch" class="hidden">
         <div class="tc-top">
           <button id="tc-restart" class="chip-inline" type="button">RESTART</button>
@@ -159,6 +161,7 @@
           <div class="hm-brand">
             <h1>DRIFT<span>LE</span></h1>
             <div id="home-date" class="hm-chip">DAILY STAGE</div>
+            <div id="home-streak" class="hm-chip hm-streak hidden"></div>
           </div>
 
           <div class="hm-card">
@@ -274,12 +277,18 @@
             <div><span>BEST DRIFT</span><b id="fin-drift">-</b></div>
             <div><span>GAP TO 1ST</span><b id="fin-gap">-</b></div>
           </div>
+          <div id="fin-streak" class="fin-streak hidden"></div>
           <ul id="finish-laps"></ul>
           <div id="finish-rank" class="fin-note"></div>
           <div id="finish-coins" class="coins-box hidden"></div>
         </div>
+        <div id="fin-rival" class="fin-rival hidden">
+          <span id="fin-rival-text"></span>
+          <button id="fin-rival-btn" type="button">RACE THEIR GHOST</button>
+        </div>
         <div class="fin-btns">
           <button id="retry-btn" class="fin-play">PLAY AGAIN <small>[R]</small></button>
+          <button id="fin-share" class="fin-menu" type="button">SHARE</button>
           <button id="menu-btn" class="fin-menu">HOME <small>[Esc]</small></button>
         </div>
       </section>

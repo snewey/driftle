@@ -8,6 +8,7 @@ import { GhostPlayer, packSamples, unpackSamples, packInputs, unpackInputs } fro
 import { Renderer } from './render3d.js';
 import { makeMinimap, drawMinimap } from './minimap.js';
 import { GameAudio } from './audio.js';
+import { currentStreak, recordFinish, streakText, hintSeen, markHintSeen, makeShareCard, shareBlob } from './extras.js';
 import { LocalBackend, getSavedName, saveName } from './backend.js';
 import { onlineAvailable, OnlineBackend, currentUser, onAuthChange, ensureProfile, signIn, signUp, signOut, signInAsGuest, upgradeGuest } from './online.js';
 import * as online from './online.js';
@@ -58,6 +59,7 @@ if (track.slideTest) {
   document.body.appendChild(tag);
 }
 audio.setDirt(!!track.slide);
+if (track.slide) document.querySelector('.tc-drift')?.classList.add('hidden'); // slide days steer-to-drift: no separate drift button
 const driftScore = track.slide ? makeDriftScore(document.body) : null;
 let sim = new Sim(track, track.laps);
 let ghost = null;
@@ -70,6 +72,9 @@ let bannerUntil = 0;
 let lastBanner = '';
 let lastCount = 0;
 let ghostOn = loadGhostPref(); // press G to turn your ghost off or on
+let hintShown = false;
+let lastResult = null;
+let rival = null;
 let opponent = null; // { runId, name, timeMs } when racing someone else's ghost; null = your own best
 let selected = null;
 // ---- car customisation ----
@@ -167,6 +172,7 @@ function setupMenu() {
   $('home-track').textContent = track.name;
   $('home-day').textContent = $('day-label').textContent.replace(/^[^,]*, /, '');
   $('home-date').textContent = new Date(dayKey + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '').toUpperCase() + (isArchive ? ' · PRACTICE' : ' · DAILY STAGE');
+  refreshStreak();
   const pv = $('preview');
   pv.getContext('2d').drawImage(previewMap.base, 0, 0);
   $('home-map').getContext('2d').drawImage(previewMap.base, 0, 0);
@@ -178,6 +184,13 @@ function setupMenu() {
   refreshMenuData();
   tickResetTimer();
   setInterval(tickResetTimer, 1000);
+}
+
+function refreshStreak() {
+  const n = currentStreak(todayKey);
+  const el = $('home-streak');
+  el.textContent = n > 0 ? '🔥 ' + streakText(n) : '';
+  el.classList.toggle('hidden', n === 0 || isArchive);
 }
 
 function showHome() {
@@ -366,6 +379,14 @@ async function startRace() {
   sim = new Sim(track, track.laps);
   prevCar = null;
   if (driftScore) driftScore.reset();
+  if (track.slide && !hintSeen()) {
+    const h = $('hint');
+    h.innerHTML = IS_TOUCH
+      ? '<b>HOLD ◀ OR ▶ TO TURN</b><span>Keep it held and the car slides. Let go of the wheel to straighten up.</span>'
+      : '<b>HOLD ← OR → TO TURN</b><span>Keep it held and the car slides. Let go to straighten up. Ease off the gas to tighten.</span>';
+    h.classList.remove('hidden');
+    hintShown = true;
+  }
   renderer.reset(sim);
   ghost = null;
   boostCount = 0;
@@ -406,6 +427,8 @@ function toMenu() {
   ghost = null;
   show('hud', false);
   show('finish', false);
+  hintShown = false;
+  $('hint').classList.add('hidden');
   if (isArchive) showTrackScreen();
   else showHome(); // back to the clean home screen
   setBanner('');
@@ -518,6 +541,24 @@ async function onFinish() {
     cb.textContent = onlineAvailable ? 'Could not post your time. Check your connection.' : 'Sign in to earn Drift Coins for every race and spend them in the garage.';
     cb.classList.remove('hidden');
   } else cb.classList.add('hidden');
+  lastResult = { timeMs, rank: res && res.rank ? res.rank : null, drift: driftScore ? driftScore.total() : null };
+  const realRun = !track.slideTest && !isArchive && res && res.rank;
+  const stEl = $('fin-streak');
+  if (realRun) {
+    const n = recordFinish(dayKey);
+    refreshStreak();
+    stEl.textContent = '🔥 ' + streakText(n);
+    lastResult.streak = streakText(n);
+  } else lastResult.streak = '';
+  stEl.classList.toggle('hidden', !lastResult.streak);
+  // rival nudge: the next time up the board
+  const ahead = (cacheBoard || []).filter((r) => r.timeMs < timeMs && !(pb && r.runId === pb.runId)).pop();
+  rival = ahead || null;
+  $('fin-rival').classList.toggle('hidden', !ahead || track.slideTest);
+  if (ahead) {
+    const pos = cacheBoard.findIndex((r) => r.runId === ahead.runId) + 1;
+    $('fin-rival-text').textContent = `You're ${((timeMs - ahead.timeMs) / 1000).toFixed(3)}s behind #${pos} ${ahead.name}`;
+  }
   $('fin-rank-n').textContent = res && res.rank ? '#' + res.rank : '-';
   $('fin-drift').textContent = driftScore ? String(driftScore.total()) : '-';
   const top = (cacheBoard || []).reduce((m, r) => Math.min(m, r.timeMs), Infinity);
@@ -539,6 +580,11 @@ function updateHud(ghostPose) {
   $('hud-lap').textContent = `LAP ${Math.min(track.laps, sim.lapsDone + 1)}/${track.laps}`;
   $('hud-speed').textContent = String(Math.round(Math.hypot(c.vx, c.vy) * 0.3));
   if (driftScore) driftScore.update(c, sim.time, state === 'racing');
+  if (hintShown && ((state === 'racing' && (c.drifting || sim.time > 9)) || state === 'finished')) {
+    hintShown = false;
+    $('hint').classList.add('hidden');
+    if (c.drifting || sim.time > 9) markHintSeen();
+  }
   const fill = $('boost-fill');
   fill.style.width = `${Math.min(1, c.charge / PHYS.maxCharge) * 100}%`;
   fill.classList.toggle('ready', c.charge >= PHYS.minCharge);
@@ -629,6 +675,7 @@ function frame(now) {
     onRoad: sim.dist <= track.halfWidth + PHYS.kerb,
     boosting: c.boostT > 0,
   });
+  document.body.classList.toggle('in-race', state === 'countdown' || state === 'racing');
   renderer.orbit = state === 'menu';
   renderer.homeLayout = homeVisible();
   renderer.update(real, vsim);
@@ -878,6 +925,36 @@ function updateReplay(real) {
 }
 
 $('act-watch').addEventListener('click', () => selected && watchReplay(selected));
+$('fin-rival-btn').addEventListener('click', () => {
+  if (!rival) return;
+  opponent = { runId: rival.runId, name: rival.name, timeMs: rival.timeMs };
+  ghostOn = true;
+  saveGhostPref();
+  startRace();
+});
+$('fin-share').addEventListener('click', async () => {
+  if (!lastResult) return;
+  const btn = $('fin-share');
+  btn.disabled = true;
+  try {
+    const blob = await makeShareCard({
+      timeText: fmt(lastResult.timeMs),
+      rankText: lastResult.rank ? '#' + lastResult.rank : '-',
+      driftText: lastResult.drift != null ? String(lastResult.drift) : '-',
+      dateText: new Date(dayKey + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).toUpperCase(),
+      trackName: track.name,
+      mapCanvas: previewMap.base,
+      streakText: lastResult.streak,
+    });
+    const r = await shareBlob(blob, `driftle-${dayKey}.png`, `${fmt(lastResult.timeMs)} on today's Driftle. Can you beat it? driftle.vercel.app @playdriftle`);
+    btn.textContent = r === 'downloaded' ? 'SAVED!' : 'SHARE';
+    setTimeout(() => (btn.textContent = 'SHARE'), 1800);
+  } catch (err) {
+    console.error('Share card failed', err);
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('act-vs').addEventListener('click', () => {
   if (!selected) return;
   if (pb && selected.runId === pb.runId) opponent = null;

@@ -410,3 +410,18 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 #menu #leaderboard .who em { background:var(--red); border-radius:0; }
 #menu .controls { display:none; }
 @media (max-width:760px) { #menu .grid { grid-template-columns:1fr; } }
+
+/* first-run hint, streak chip, rival nudge */
+#hint { position:fixed; left:50%; bottom:11%; transform:translateX(-50%); z-index:19; pointer-events:none; text-align:center; background:rgba(14,12,12,.82); color:#fff; padding:14px 22px; max-width:min(520px,90vw); font-family:'Arial Narrow','Roboto Condensed',Arial,sans-serif; clip-path:polygon(0 6%,2% 0,100% 4%,98% 100%,1% 95%); }
+#hint b { display:block; font-size:22px; letter-spacing:.06em; color:#ffd166; }
+#hint span { display:block; margin-top:4px; font-size:14px; opacity:.9; }
+.hm-streak { background:#e5352b !important; color:#fff !important; transform:rotate(1deg) !important; }
+.fin-streak { margin:2px 0 6px; font-weight:900; letter-spacing:.14em; font-size:13px; color:#e5352b; }
+.fin-rival { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:12px; background:#111; color:#fff; padding:10px 14px; font-weight:800; font-size:13px; letter-spacing:.04em; clip-path:polygon(0 6%,2% 0,100% 4%,98.6% 100%,1.5% 94%); }
+.fin-rival.hidden { display:none; }
+.fin-rival button { flex:none; cursor:pointer; border:0; background:#e5352b; color:#fff; font:900 12px/1 inherit; letter-spacing:.08em; padding:9px 11px; }
+.fin-btns .fin-menu { font-size:15px; }
+#fin-share { background:#f1ebe1; color:#15110e; }
+
+@media (pointer:coarse) { body.in-race #sound-chip { display:none; } #hint { bottom:auto; top:36%; } #hint b { font-size:18px; } #hint span { font-size:13px; } }
+@media (max-width:480px) { #hud-time { font-size:30px; } #hud-speed { font-size:34px; } }
