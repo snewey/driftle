@@ -70,7 +70,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.5, hold: 2.4, yawGain: 1.4, slipDrag: 1.1, kick: 0.2, kickTime: 0.5, enterDelay: 0.4, liftKeep: 0.2, yawEase: 3.5, wantEase: 4.5, brakeKeep: 0.75, brake: 460, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 4.5, preGrip: 1.9, gripRecover: 4.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.62, hold: 2.4, yawGain: 1.4, slipDrag: 2.6, kick: 0.2, kickTime: 0.5, enterDelay: 0.4, liftKeep: 0.2, yawEase: 3.5, wantEase: 4.5, brakeKeep: 0.75, brake: 460, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 4.5, preGrip: 1.9, driftScrub: 0.3, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -414,6 +414,9 @@ export class Sim {
       if (!c.drifting && !inp.handbrake) {
         // cornering without drifting scrubs speed: sliding is the fast way round
         vf -= Math.max(vf, 0) * Math.abs(c.steer) * Math.min(1, speed0 / P.maxSpeed) * P.scrub * DT;
+      } else if (rallyFeel && c.drifting) {
+        // Rally Run feel: a slide costs real speed (about 40% over a one-second slide) and the car gets it back on the straight
+        vf -= Math.max(vf, 0) * Q.driftScrub * DT;
       }
 
       // ---- tyre grip: rotate the velocity toward where the car is pointing ----
