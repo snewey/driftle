@@ -235,7 +235,7 @@ export async function getUnlocks() {
 export async function getLoadout(userId) {
   const { data } = await supabase
     .from('loadouts')
-    .select('car, paint, flame, exhaust, spoiler, wheels, glow, decal_side, decal_top')
+    .select('car, paint, flame, exhaust, spoiler, wheels, glow, smoke, flag, decal_side, decal_top')
     .eq('user_id', userId)
     .maybeSingle();
   return data || null;
@@ -247,15 +247,23 @@ export async function buyItem(itemId) {
   return data; // { coins, item, already_owned }
 }
 
+/** Opens a Drift Box on the server. Returns { coins, items: [{ id, rarity, duplicate, refund }] }. */
+export async function openBox(tier) {
+  const { data, error } = await supabase.rpc('open_box', { p_tier: tier });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 export async function saveLoadout(l, sideUrl, topUrl) {
-  const { error } = await supabase.rpc('set_loadout', {
-    p_car: l.car,
+  const { error } = await supabase.rpc('set_loadout_v2', {
     p_paint: l.paint,
     p_flame: l.flame,
     p_exhaust: l.exhaust,
     p_spoiler: l.spoiler,
     p_wheels: l.wheels,
     p_glow: l.glow,
+    p_smoke: l.smoke,
+    p_flag: l.flag,
     p_side: sideUrl || '',
     p_top: topUrl || '',
   });

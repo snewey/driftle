@@ -46,6 +46,53 @@ export function loadDecal(dataUrl, which) {
   });
 }
 
+// ---- flags: pixel art stamped on the door of the side drawing, in the same square cells as the player's own drawing
+const FW = 9;
+const FH = 6;
+const FLAG_X = 23;
+const FLAG_Y = 8;
+function flagRects(id) {
+  const R = (x, y, w, h, c) => [x, y, w, h, c];
+  switch (id) {
+    case 'flag_jp': return [R(0, 0, 9, 6, '#ffffff'), R(3, 2, 3, 2, '#bc002d'), R(4, 1, 1, 4, '#bc002d')];
+    case 'flag_fr': return [R(0, 0, 3, 6, '#0055a4'), R(3, 0, 3, 6, '#ffffff'), R(6, 0, 3, 6, '#ef4135')];
+    case 'flag_it': return [R(0, 0, 3, 6, '#009246'), R(3, 0, 3, 6, '#ffffff'), R(6, 0, 3, 6, '#ce2b37')];
+    case 'flag_de': return [R(0, 0, 9, 2, '#111111'), R(0, 2, 9, 2, '#dd0000'), R(0, 4, 9, 2, '#ffce00')];
+    case 'flag_nl': return [R(0, 0, 9, 2, '#ae1c28'), R(0, 2, 9, 2, '#ffffff'), R(0, 4, 9, 2, '#21468b')];
+    case 'flag_ie': return [R(0, 0, 3, 6, '#169b62'), R(3, 0, 3, 6, '#ffffff'), R(6, 0, 3, 6, '#ff883e')];
+    case 'flag_se': return [R(0, 0, 9, 6, '#006aa7'), R(2, 0, 2, 6, '#fecc00'), R(0, 2, 9, 2, '#fecc00')];
+    case 'flag_us': {
+      const out = [];
+      for (let y = 0; y < 6; y++) out.push(R(0, y, 9, 1, y % 2 ? '#ffffff' : '#b22234'));
+      out.push(R(0, 0, 4, 3, '#3c3b6e'));
+      for (const [x, y] of [[1, 0], [3, 0], [0, 1], [2, 1], [1, 2], [3, 2]]) out.push(R(x, y, 1, 1, '#ffffff'));
+      return out;
+    }
+    case 'flag_uk': return [R(0, 0, 9, 6, '#012169'), R(0, 0, 1, 1, '#ffffff'), R(1, 1, 1, 1, '#ffffff'), R(2, 2, 1, 1, '#ffffff'), R(6, 3, 1, 1, '#ffffff'), R(7, 4, 1, 1, '#ffffff'), R(8, 5, 1, 1, '#ffffff'), R(8, 0, 1, 1, '#ffffff'), R(7, 1, 1, 1, '#ffffff'), R(6, 2, 1, 1, '#ffffff'), R(2, 3, 1, 1, '#ffffff'), R(1, 4, 1, 1, '#ffffff'), R(0, 5, 1, 1, '#ffffff'), R(3, 0, 3, 6, '#ffffff'), R(0, 2, 9, 2, '#ffffff'), R(4, 0, 1, 6, '#c8102e'), R(0, 2, 9, 2, '#ffffff'), R(0, 2, 9, 1, '#c8102e'), R(0, 3, 9, 1, '#c8102e'), R(4, 0, 1, 6, '#c8102e')];
+    case 'flag_check': {
+      const out = [R(0, 0, 9, 6, '#ffffff')];
+      for (let y = 0; y < 6; y++) for (let x = 0; x < 9; x++) if ((x + y) % 2 === 0) out.push(R(x, y, 1, 1, '#111111'));
+      return out;
+    }
+    default: return null;
+  }
+}
+
+/** Draws the chosen flag onto the side drawing. base = the player's own drawing canvas; returns a canvas to use as the texture. */
+function composeSide(base, flagId, into) {
+  const rects = flagRects(flagId);
+  if (!rects) return base;
+  const out = into || makeCanvas(base.width, base.height);
+  const g = out.getContext('2d');
+  g.clearRect(0, 0, out.width, out.height);
+  g.drawImage(base, 0, 0);
+  for (const [x, y, w, h, c] of rects) {
+    g.fillStyle = c;
+    g.fillRect((FLAG_X + x) * CELL, (FLAG_Y + y) * CELL, w * CELL, h * CELL);
+  }
+  return out;
+}
+
 export function decalIsBlank(canvas) {
   const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
   for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return false;
@@ -95,6 +142,34 @@ function rimTexture(id) {
     for (let i = 0; i < 12; i++) spokes(12, 26, 2, '#e8b43a');
     ring(27, 4, '#f5cf62');
     disc(7, '#f5cf62');
+  } else if (id === 'whl_lime') {
+    g.shadowColor = '#c6ff2e';
+    g.shadowBlur = 8;
+    spokes(5, 22, 5, '#c6ff2e');
+    ring(25, 4, '#c6ff2e');
+    disc(5, '#c6ff2e');
+  } else if (id === 'whl_flame') {
+    disc(28, '#2a1006');
+    for (let i = 0; i < 8; i++) spokes(8, 25, 3, i % 2 ? '#ffb02e' : '#ff4a1f');
+    ring(27, 4, '#ff7a1f');
+    disc(7, '#ffd36a');
+  } else if (id === 'whl_ice') {
+    disc(28, '#0e1a26');
+    spokes(10, 25, 3, '#dff3ff');
+    ring(27, 3, '#9fd8ff');
+    disc(6, '#ffffff');
+  } else if (id === 'whl_rainbow') {
+    disc(28, '#14131c');
+    ['#ff3d71', '#ffa62b', '#ffe23b', '#3dff7a', '#2de2ff', '#a24bff'].forEach((col, i) => {
+      g.save();
+      g.translate(32, 32);
+      g.rotate((i / 6) * Math.PI * 2);
+      g.fillStyle = col;
+      g.fillRect(-3, -26, 6, 22);
+      g.restore();
+    });
+    ring(27, 4, '#ffffff');
+    disc(6, '#ffffff');
   } else if (id === 'whl_blue' || id === 'whl_pink') {
     const col = id === 'whl_blue' ? '#35a7ff' : '#ff4fa3';
     g.shadowColor = col;
@@ -483,9 +558,11 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
   root.add(body);
 
   const decalCanvases = decals || blankDecals();
+  const flagOn = !!flagRects(loadout.flag);
+  const sideComposite = flagOn ? composeSide(decalCanvases.side, loadout.flag) : null;
   const decalTex = {};
   for (const w of ['side', 'top']) {
-    const t = new THREE.CanvasTexture(decalCanvases[w]);
+    const t = new THREE.CanvasTexture(w === 'side' && sideComposite ? sideComposite : decalCanvases[w]);
     t.colorSpace = THREE.SRGBColorSpace;
     t.magFilter = THREE.NearestFilter;
     t.minFilter = THREE.NearestFilter;
@@ -736,6 +813,12 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
     decalTex,
     /** Call once per frame. t is seconds. */
     update(t) {
+      const an = paintItem.anim;
+      if (an && !ghostMat) {
+        if (an.cycle) paintMat.color.setHSL((t * an.speed) % 1, 0.85, 0.55);
+        else if (an.hue) paintMat.color.setHSL(an.hue[0] + (an.hue[1] - an.hue[0]) * (0.5 + 0.5 * Math.sin(t * an.speed * 6.283)), 0.85, 0.52);
+        else if (an.a != null) paintMat.color.setHex(an.a).lerp(tmp.setHex(an.b), 0.5 + 0.5 * Math.sin(t * an.speed * 6.283));
+      }
       if (flameItem.rainbow) {
         outerMat.color.copy(tmp.setHSL((t * 1.1) % 1, 1, 0.55));
         innerMat.color.copy(tmp.setHSL(((t * 1.1) + 0.12) % 1, 1, 0.85));
@@ -759,6 +842,7 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
       gridU.value = on ? 1 : 0;
     },
     markDecalsChanged() {
+      if (sideComposite) composeSide(decalCanvases.side, loadout.flag, sideComposite);
       decalTex.side.needsUpdate = true;
       decalTex.top.needsUpdate = true;
     },

@@ -70,7 +70,7 @@ export const SLIDE = {
 };
 
 // Rally Run feel: looser, longer, throttle-driven slides. Easing off straightens the car.
-export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.62, hold: 2.4, yawGain: 1.4, slipDrag: 2.6, kick: 0.2, kickTime: 0.5, enterDelay: 0.4, liftKeep: 0.2, yawEase: 3.5, wantEase: 4.5, brakeKeep: 0.75, brakeSlide: 1.4, brake: 460, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 4.5, preGrip: 1.9, driftScrub: 0.3, gripRecover: 4.5 };
+export const SLIDE_RALLY = { ...SLIDE, minSpeed: 240, enterSteer: 0.35, gripSlide: 2.6, maxAngle: 0.62, hold: 2.4, yawGain: 1.4, slipDrag: 2.6, kick: 0.2, kickTime: 0.5, enterDelay: 0.4, liftKeep: 0.2, yawEase: 3.5, wantEase: 4.5, speedMul: 1.15, accelMul: 1.2, brakeKeep: 0.75, brakeSlide: 1.4, brake: 460, brakeRamp: 0.35, gripBrake: 3.2, steerResponse: 5, gripLoose: 4.5, preGrip: 1.9, driftScrub: 0.3, gripRecover: 4.5 };
 
 // Rally handling (from RALLY_CUTOVER, see track.js): a grip-limited car like a dirt-rally game. Days before the
 // cutover use the old handling, so past leaderboards, ghosts and replays are unchanged.
@@ -391,11 +391,11 @@ export class Sim {
 
       // ---- engine, brakes, drag ------------------------------------------
       const boosting = c.boostT > 0;
-      const maxV = P.maxSpeed * (boosting ? P.boostSpeedMul : 1);
+      const maxV = P.maxSpeed * (boosting ? P.boostSpeedMul : 1) * (rallyFeel ? Q.speedMul : 1);
       if (inp.throttle && !inp.brake) {
         c.brakeP = 0;
         const k = Math.max(0, 1 - Math.max(vf, 0) / maxV);
-        vf += P.accel * (boosting ? P.boostAccelMul : 1) * k * DT;
+        vf += P.accel * (boosting ? P.boostAccelMul : 1) * (rallyFeel ? Q.accelMul : 1) * k * DT;
       } else if (inp.brake) {
         // rally feel: a progressive, lighter brake (it builds up over a moment instead of slamming on)
         let bk = P.brake;

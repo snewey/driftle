@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { KINDS, CATALOG, DEFAULT_LOADOUT, allItems, itemById, cleanLoadout, shopSeedSQL, isFree } from '../src/catalog.js';
+import { KINDS, CATALOG, DEFAULT_LOADOUT, allItems, itemById, cleanLoadout, shopSeedSQL, isFree, BOXES, BOX_ORDER, RARITIES, BOX_COST, DUP_REFUND, boxItems, rollBox } from '../src/catalog.js';
 
 test('item ids are unique and costs are whole numbers >= 0', () => {
   const ids = allItems().map((i) => i.id);
@@ -32,8 +32,12 @@ test('migration seed matches the catalog', () => {
   const sql = readFileSync(new URL('../supabase/migrations/0004_garage_and_coins.sql', import.meta.url), 'utf8');
   const top3 = readFileSync(new URL('../supabase/migrations/0006_top3_rewards.sql', import.meta.url), 'utf8');
   const paints = readFileSync(new URL('../supabase/migrations/0009_more_paints.sql', import.meta.url), 'utf8');
+  const boxes = readFileSync(new URL('../supabase/migrations/0012_drift_boxes.sql', import.meta.url), 'utf8');
   for (const i of allItems()) {
-    if (i.top3) assert.ok(top3.includes(`'${i.id}'`), i.id + ' must be reward-only in 0006');
+    if (i.box || i.kind === 'smoke' || i.kind === 'flag') {
+      assert.ok(boxes.includes(`('${i.id}', '${i.kind}', '${i.name.replace(/'/g, "''")}', ${i.cost})`), i.id + ' must be seeded in 0012');
+      if (i.box) assert.ok(boxes.includes(`('${i.id}', '${i.rarity}')`), i.id + ' rarity in 0012');
+    } else if (i.top3) assert.ok(top3.includes(`'${i.id}'`), i.id + ' must be reward-only in 0006');
     else {
       const row = `('${i.id}', '${i.kind}', '${i.name.replace(/'/g, "''")}', ${i.cost})`;
       assert.ok(sql.includes(row) || paints.includes(row), i.id);
@@ -48,4 +52,52 @@ test('rainbow items are top-3 rewards, not for sale', () => {
     assert.ok(it.top3 && !isFree(it), id);
   }
   assert.ok(isFree(itemById('flame_orange')));
+});
+
+test('one car for everyone: the garage has no car tab and any loadout gets the same car', async () => {
+  const { GARAGE_KINDS } = await import('../src/catalog.js');
+  assert.ok(!GARAGE_KINDS.includes('car'));
+  assert.equal(cleanLoadout({ car: 'car_muscle' }).car, 'car_hatch');
+});
+
+test('Drift Box items are never free or buyable, and every rarity has items', () => {
+  for (const it of boxItems()) {
+    assert.equal(it.cost, BOX_COST, it.id);
+    assert.ok(!isFree(it), it.id);
+    assert.ok(RARITIES.includes(it.rarity), it.id);
+  }
+  for (const r of RARITIES) assert.ok(boxItems().some((i) => i.rarity === r), r);
+});
+
+test('box odds add up to 100 and match the database function', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/0012_drift_boxes.sql', import.meta.url), 'utf8');
+  for (const id of BOX_ORDER) {
+    const t = BOXES[id];
+    assert.equal(Object.values(t.odds).reduce((a, b) => a + b, 0), 100, id);
+    const o = t.odds;
+    assert.ok(sql.includes(`when '${id}' then array[${o.common}, ${o.rare}, ${o.epic}, ${o.legendary}]::numeric[]`), id + ' odds');
+    assert.ok(sql.includes(`when '${id}' then ${t.cost}`), id + ' price');
+  }
+  assert.ok(sql.includes(`array[${DUP_REFUND.common}, ${DUP_REFUND.rare}, ${DUP_REFUND.epic}, ${DUP_REFUND.legendary}]`));
+});
+
+test('rollBox gives 2 box items of allowed rarities and refunds duplicates', () => {
+  let seed = 7;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const counts = { common: 0, rare: 0, epic: 0, legendary: 0 };
+  for (let n = 0; n < 4000; n++) {
+    const items = rollBox('dust', [], rng);
+    assert.equal(items.length, 2);
+    for (const it of items) {
+      assert.ok(itemById(it.id).box);
+      counts[it.rarity]++;
+    }
+  }
+  const total = 8000;
+  assert.ok(Math.abs(counts.common / total - 0.7) < 0.03, 'common ~70%');
+  assert.ok(Math.abs(counts.rare / total - 0.25) < 0.03, 'rare ~25%');
+  for (const it of rollBox('inferno', [], rng)) assert.ok(it.rarity === 'epic' || it.rarity === 'legendary');
+  const all = new Set(boxItems().map((i) => i.id));
+  const dup = rollBox('dust', all, rng);
+  for (const it of dup) assert.ok(it.duplicate && it.refund > 0);
 });

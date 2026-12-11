@@ -180,6 +180,134 @@ export class GaragePreview {
     this.boost = on;
   }
 
+  /**
+   * The Drift Box opening: a box drops in, shakes, the lid blows off in a burst of light and the car drives out of it
+   * wearing the new loadout. color = the box's colour (hex number). done() runs when the car has stopped.
+   */
+  playBoxOpen(color, loadout, decals, done) {
+    this.stopBoxOpen();
+    if (this.car) this.car.root.visible = false;
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(70, 40, 46), new THREE.MeshStandardMaterial({ color: 0x15171d, roughness: 0.55, metalness: 0.6 }));
+    body.position.y = 20;
+    const band = new THREE.Mesh(new THREE.BoxGeometry(72, 6, 48), new THREE.MeshBasicMaterial({ color }));
+    band.position.y = 26;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(72, 6, 48), new THREE.MeshStandardMaterial({ color: 0x20232b, roughness: 0.4, metalness: 0.7 }));
+    lid.position.y = 43;
+    // DRIFT BOX label on the front
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 96;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(0,0,0,0)';
+    g.fillRect(0, 0, 256, 96);
+    g.fillStyle = '#fff';
+    g.font = "italic 900 44px 'Arial Narrow',Arial,sans-serif";
+    g.textAlign = 'center';
+    g.fillText('DRIFT', 100, 58);
+    g.fillStyle = '#ff4f7a';
+    g.fillText('LE', 188, 58);
+    g.fillStyle = '#' + color.toString(16).padStart(6, '0');
+    g.fillRect(40, 70, 176, 8);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(52, 19.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+    label.position.set(0, 18, 23.2);
+    const label2 = label.clone();
+    label2.rotation.y = Math.PI;
+    label2.position.z = -23.2;
+    grp.add(body, band, lid, label, label2);
+    const light = new THREE.PointLight(color, 0, 400);
+    light.position.set(0, 60, 0);
+    this.scene.add(light);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1, 1.6, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 1;
+    this.scene.add(ring);
+    this.scene.add(grp);
+    this.car && (this.car.root.visible = false);
+    const newCar = buildCar(loadout, { decals });
+    newCar.root.visible = false;
+    this.scene.add(newCar.root);
+    this.boxAnim = { t: 0, grp, lid, light, ring, newCar, done, burst: false, finished: false };
+    this.spin = false;
+    this.angle = 0.5;
+  }
+
+  stopBoxOpen() {
+    const a = this.boxAnim;
+    if (!a) return;
+    this.scene.remove(a.grp, a.light, a.ring);
+    if (a.newCar && !a.finished) {
+      this.scene.remove(a.newCar.root);
+      a.newCar.dispose();
+    }
+    this.boxAnim = null;
+  }
+
+  tickBoxOpen(dt) {
+    const a = this.boxAnim;
+    if (!a) return;
+    a.t += dt;
+    const t = a.t;
+    const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+    const T_DROP = 0.55;
+    const T_SHAKE = 1.55;
+    const T_BURST = 1.55;
+    if (t < T_DROP) {
+      a.grp.position.y = 260 * (1 - ease(t / T_DROP) ** 1) ;
+    } else if (t < T_SHAKE) {
+      const k = (t - T_DROP) / (T_SHAKE - T_DROP);
+      a.grp.position.y = 0;
+      a.grp.position.x = Math.sin(t * 60) * 2.4 * k;
+      a.grp.rotation.z = Math.sin(t * 47) * 0.04 * k;
+      a.light.intensity = 40 * k * k;
+    }
+    if (t >= T_BURST) {
+      if (!a.burst) {
+        a.burst = true;
+        a.grp.position.x = 0;
+        a.grp.rotation.z = 0;
+        a.lid.userData.vy = 230;
+        a.lid.userData.spin = 5;
+        a.newCar.root.visible = true;
+      }
+      const b = t - T_BURST;
+      // lid flies off
+      a.lid.userData.vy -= 520 * dt;
+      a.lid.position.y += a.lid.userData.vy * dt;
+      a.lid.position.x += 60 * dt;
+      a.lid.rotation.z += a.lid.userData.spin * dt;
+      // light flash and shock ring
+      a.light.intensity = Math.max(0, 260 * Math.exp(-b * 4));
+      a.ring.material.opacity = Math.max(0, 0.9 - b * 1.1);
+      a.ring.scale.setScalar(1 + b * 70);
+      // box sinks and fades away
+      const sink = Math.min(1, b / 0.9);
+      a.grp.position.y = -46 * sink;
+      // the car drives out from behind the box and settles in the middle
+      const drive = ease(b / 1.5);
+      a.newCar.root.position.x = -240 * (1 - drive);
+      a.newCar.root.position.y = 0;
+      a.newCar.root.rotation.y = this.angle;
+      this.angle += dt * 0.0;
+      for (const w of a.newCar.wheels) w.rotation.z -= dt * 22 * (1 - drive * 0.85);
+      a.newCar.update(performance.now() / 1000);
+      if (b > 1.7 && !a.finished) {
+        a.finished = true;
+        this.scene.remove(a.grp, a.light, a.ring);
+        if (this.car) {
+          this.scene.remove(this.car.root);
+          this.car.dispose();
+        }
+        this.car = a.newCar;
+        this.car.setGrid(this.grid);
+        this.car.root.position.set(0, 0, 0);
+        this.boxAnim = null;
+        this.spin = true;
+        a.done && a.done();
+      }
+    }
+  }
+
   markDecalsChanged() {
     if (this.car) this.car.markDecalsChanged();
   }
@@ -194,7 +322,8 @@ export class GaragePreview {
       const dt = Math.min(0.05, (now - this.last) / 1000);
       this.last = now;
       if (this.spin && !this.dragging) this.angle += dt * 0.35;
-      if (this.car) {
+      this.tickBoxOpen(dt);
+      if (this.car && !this.boxAnim) {
         this.car.root.rotation.y = this.angle;
         this.car.update(now / 1000);
         this.car.setBoost(this.boost);

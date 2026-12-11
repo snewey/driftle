@@ -1169,8 +1169,9 @@ if (onlineAvailable) {
   });
 }
 
-// Dev-only: `npm run dev` then open /?mockgarage to try the garage without an account or database.
-if (import.meta.env.DEV && new URLSearchParams(location.search).has('mockgarage')) {
+// No database in this build (the test page, or `npm run dev` without keys): the garage runs on a demo wallet so Drift Boxes can be tried.
+// Nothing here is saved anywhere real. With a database connected this block does not run.
+if (!onlineAvailable) {
   const mock = mockGarageApi();
   garageUI = initGarage({
     api: { ...mock, onCoins: (n) => setCoinBadge(n) },
@@ -1181,8 +1182,14 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has('mockgarage'
     },
   });
   $('account').classList.remove('hidden');
-  setCoinBadge(500);
-  $('home-garage').addEventListener('click', () => garageUI.open('mock-user'));
+  mock.getWallet().then(setCoinBadge);
+  $('home-garage').addEventListener('click', () => garageUI.open('demo-user'));
+  mock.getLoadout().then(async (row) => {
+    if (!row) return;
+    myLoadout = cleanLoadout(row);
+    myDecals = { side: await loadDecal(row.decal_side, 'side'), top: await loadDecal(row.decal_top, 'top') };
+    renderer.setCar(myLoadout, myDecals);
+  });
 }
 
 // ---- home screen and past tracks ---------------------------------------------
@@ -1193,7 +1200,6 @@ $('home-play').addEventListener('click', () => {
 // the old track screen (leaderboard, replays, rival ghosts, driver name) is still one tap away
 $('home-board').addEventListener('click', showTrackScreen);
 $('menu-home').addEventListener('click', showHome);
-if (!onlineAvailable && !(import.meta.env.DEV && new URLSearchParams(location.search).has('mockgarage'))) $('home-garage').classList.add('hidden');
 $('home-archive').addEventListener('click', openArchive);
 $('archive-close').addEventListener('click', showHome);
 
