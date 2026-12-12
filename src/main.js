@@ -536,7 +536,7 @@ async function onFinish() {
       (c.total === 0 ? '<div class="muted tiny">Daily coin limit reached. Back tomorrow!</div>' : '');
     cb.classList.remove('hidden');
     if (res.wallet != null) setCoinBadge(res.wallet);
-    if (res.rank <= 3) cb.insertAdjacentHTML('beforeend', '<div class="unlock-line">🏆 You are in the top 3! Still there when the day ends (midnight UTC)? You unlock the Rainbow flame and glow.</div>');
+    if (res.rank <= 3) cb.insertAdjacentHTML('beforeend', '<div class="unlock-line">🏆 You are in the top 3! Still there when the day ends (midnight UTC)? You unlock the Rainbow underglow.</div>');
   } else if (!account) {
     cb.textContent = onlineAvailable ? 'Could not post your time. Check your connection.' : 'Sign in to earn Drift Coins for every race and spend them in the garage.';
     cb.classList.remove('hidden');

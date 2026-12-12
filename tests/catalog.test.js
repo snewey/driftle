@@ -25,7 +25,7 @@ test('cleanLoadout falls back to defaults for junk', () => {
   const c = cleanLoadout({ car: 'nope', paint: 'flame_blue', flame: 'flame_blue' });
   assert.equal(c.car, DEFAULT_LOADOUT.car);
   assert.equal(c.paint, DEFAULT_LOADOUT.paint); // wrong kind
-  assert.equal(c.flame, 'flame_blue');
+  assert.equal(c.flame, DEFAULT_LOADOUT.flame); // the game has no boost flames
 });
 
 test('migration seed matches the catalog', () => {

@@ -49,18 +49,54 @@ export function loadDecal(dataUrl, which) {
 // ---- flags: pixel art stamped on the door of the side drawing, in the same square cells as the player's own drawing
 const FW = 9;
 const FH = 6;
-const FLAG_X = 23;
-const FLAG_Y = 8;
+// The flag is stamped on the door panel (below the window line, between the wheel arches), a bit bigger than the grid cells so it reads from the garage and the chase cam.
+const FLAG_S = 1.4;
+const FLAG_X = 26 - (FW * FLAG_S) / 2;
+const FLAG_Y = 10.8;
+const stripesV = (...c) => c.map((col, i) => [(i * 9) / c.length, 0, 9 / c.length, 6, col]);
+const stripesH = (...c) => c.map((col, i) => [0, (i * 6) / c.length, 9, 6 / c.length, col]);
+const nordic = (bg, cross, inner) => {
+  const out = [[0, 0, 9, 6, bg], [2, 0, 2, 6, cross], [0, 2, 9, 2, cross]];
+  if (inner) out.push([2.5, 0, 1, 6, inner], [0, 2.5, 9, 1, inner]);
+  return out;
+};
+const jackCanton = (w, h) => [[0, 0, w, h, '#012169'], [w / 2 - 0.5, 0, 1, h, '#ffffff'], [0, h / 2 - 0.5, w, 1, '#ffffff'], [w / 2 - 0.25, 0, 0.5, h, '#c8102e'], [0, h / 2 - 0.25, w, 0.5, '#c8102e']];
 function flagRects(id) {
   const R = (x, y, w, h, c) => [x, y, w, h, c];
   switch (id) {
     case 'flag_jp': return [R(0, 0, 9, 6, '#ffffff'), R(3, 2, 3, 2, '#bc002d'), R(4, 1, 1, 4, '#bc002d')];
-    case 'flag_fr': return [R(0, 0, 3, 6, '#0055a4'), R(3, 0, 3, 6, '#ffffff'), R(6, 0, 3, 6, '#ef4135')];
-    case 'flag_it': return [R(0, 0, 3, 6, '#009246'), R(3, 0, 3, 6, '#ffffff'), R(6, 0, 3, 6, '#ce2b37')];
-    case 'flag_de': return [R(0, 0, 9, 2, '#111111'), R(0, 2, 9, 2, '#dd0000'), R(0, 4, 9, 2, '#ffce00')];
-    case 'flag_nl': return [R(0, 0, 9, 2, '#ae1c28'), R(0, 2, 9, 2, '#ffffff'), R(0, 4, 9, 2, '#21468b')];
-    case 'flag_ie': return [R(0, 0, 3, 6, '#169b62'), R(3, 0, 3, 6, '#ffffff'), R(6, 0, 3, 6, '#ff883e')];
-    case 'flag_se': return [R(0, 0, 9, 6, '#006aa7'), R(2, 0, 2, 6, '#fecc00'), R(0, 2, 9, 2, '#fecc00')];
+    case 'flag_fr': return stripesV('#0055a4', '#ffffff', '#ef4135');
+    case 'flag_it': return stripesV('#009246', '#ffffff', '#ce2b37');
+    case 'flag_de': return stripesH('#111111', '#dd0000', '#ffce00');
+    case 'flag_nl': return stripesH('#ae1c28', '#ffffff', '#21468b');
+    case 'flag_ie': return stripesV('#169b62', '#ffffff', '#ff883e');
+    case 'flag_se': return nordic('#006aa7', '#fecc00');
+    case 'flag_no': return nordic('#ba0c2f', '#ffffff', '#00205b');
+    case 'flag_fi': return nordic('#ffffff', '#003580');
+    case 'flag_dk': return nordic('#c8102e', '#ffffff');
+    case 'flag_ch': return [R(0, 0, 9, 6, '#d52b1e'), R(3.5, 1, 2, 4, '#ffffff'), R(2.5, 2, 4, 2, '#ffffff')];
+    case 'flag_at': return stripesH('#ed2939', '#ffffff', '#ed2939');
+    case 'flag_be': return stripesV('#111111', '#fdda24', '#ef3340');
+    case 'flag_pl': return stripesH('#ffffff', '#dc143c');
+    case 'flag_ua': return stripesH('#0057b7', '#ffd700');
+    case 'flag_hu': return stripesH('#cd2a3e', '#ffffff', '#436f4d');
+    case 'flag_ro': return stripesV('#002b7f', '#fcd116', '#ce1126');
+    case 'flag_es': return [R(0, 0, 9, 1.5, '#aa151b'), R(0, 1.5, 9, 3, '#f1bf00'), R(0, 4.5, 9, 1.5, '#aa151b')];
+    case 'flag_pt': return [R(0, 0, 3.6, 6, '#006600'), R(3.6, 0, 5.4, 6, '#ff0000'), R(3, 2, 1.5, 2, '#ffe000')];
+    case 'flag_gr': return [...stripesH('#0d5eaf', '#ffffff', '#0d5eaf', '#ffffff', '#0d5eaf', '#ffffff'), R(0, 0, 3, 3, '#0d5eaf'), R(1, 0, 1, 3, '#ffffff'), R(0, 1, 3, 1, '#ffffff')];
+    case 'flag_tr': return [R(0, 0, 9, 6, '#e30a17'), R(2.8, 1.4, 2.4, 3.2, '#ffffff'), R(3.7, 1.9, 1.7, 2.2, '#e30a17'), R(5.6, 2.5, 1, 1, '#ffffff')];
+    case 'flag_in': return [...stripesH('#ff9933', '#ffffff', '#138808'), R(4, 2.5, 1, 1, '#000080')];
+    case 'flag_mx': return [...stripesV('#006847', '#ffffff', '#ce1126'), R(4, 2.5, 1, 1, '#8a5a2b')];
+    case 'flag_ar': return [...stripesH('#74acdf', '#ffffff', '#74acdf'), R(4, 2.5, 1, 1, '#f6b40e')];
+    case 'flag_ng': return stripesV('#008751', '#ffffff', '#008751');
+    case 'flag_ca': return [...stripesV('#d52b1e', '#ffffff', '#d52b1e').map((r, i) => (i === 0 ? R(0, 0, 2, 6, r[4]) : i === 1 ? R(2, 0, 5, 6, r[4]) : R(7, 0, 2, 6, r[4]))), R(4, 1.2, 1, 3.6, '#d52b1e'), R(3, 2, 3, 1.5, '#d52b1e'), R(3.5, 1.6, 2, 1, '#d52b1e')];
+    case 'flag_au': return [R(0, 0, 9, 6, '#012169'), ...jackCanton(4.5, 3), R(1.5, 4, 1, 1, '#ffffff'), R(6, 3.9, 0.9, 0.9, '#ffffff'), R(7.3, 2.2, 0.8, 0.8, '#ffffff'), R(5.2, 2.3, 0.8, 0.8, '#ffffff'), R(7.1, 4.4, 0.8, 0.8, '#ffffff')];
+    case 'flag_nz': return [R(0, 0, 9, 6, '#012169'), ...jackCanton(4.5, 3), R(6, 1, 1, 1, '#cc142b'), R(7.4, 2.8, 1, 1, '#cc142b'), R(5.6, 2.8, 1, 1, '#cc142b'), R(6.6, 4.3, 1, 1, '#cc142b')];
+    case 'flag_br': return [R(0, 0, 9, 6, '#009c3b'), R(3.5, 0.5, 2, 1, '#ffdf00'), R(2.5, 1.5, 4, 1, '#ffdf00'), R(1, 2.5, 7, 1, '#ffdf00'), R(2.5, 3.5, 4, 1, '#ffdf00'), R(3.5, 4.5, 2, 1, '#ffdf00'), R(3.5, 2, 2, 2, '#002776'), R(3, 2.5, 3, 1, '#002776')];
+    case 'flag_za': return [R(0, 0, 9, 3, '#e03c31'), R(0, 3, 9, 3, '#001489'), R(0, 2, 9, 2, '#ffffff'), R(0, 2.35, 9, 1.3, '#007749'), R(0, 0, 3, 6, '#007749'), R(0, 1, 2.2, 4, '#ffb81c'), R(0, 1.5, 1.7, 3, '#000000')];
+    case 'flag_kr': return [R(0, 0, 9, 6, '#ffffff'), R(3.5, 1.5, 2, 1.5, '#cd2e3a'), R(3.5, 3, 2, 1.5, '#0047a0'), R(0.5, 0.5, 1.6, 0.4, '#000'), R(0.5, 1.3, 1.6, 0.4, '#000'), R(6.9, 0.5, 1.6, 0.4, '#000'), R(6.9, 1.3, 1.6, 0.4, '#000'), R(0.5, 4.3, 1.6, 0.4, '#000'), R(0.5, 5.1, 1.6, 0.4, '#000'), R(6.9, 4.3, 1.6, 0.4, '#000'), R(6.9, 5.1, 1.6, 0.4, '#000')];
+    case 'flag_pride': return stripesH('#e40303', '#ff8c00', '#ffed00', '#008026', '#004dff', '#750787');
+    case 'flag_pirate': return [R(0, 0, 9, 6, '#111111'), R(3, 1, 3, 2, '#ffffff'), R(3.5, 3, 2, 1, '#ffffff'), R(3.5, 1.8, 0.7, 0.7, '#111111'), R(4.9, 1.8, 0.7, 0.7, '#111111'), R(1.5, 4.2, 6, 0.6, '#ffffff'), R(1.5, 5, 6, 0.6, '#ffffff')];
     case 'flag_us': {
       const out = [];
       for (let y = 0; y < 6; y++) out.push(R(0, y, 9, 1, y % 2 ? '#ffffff' : '#b22234'));
@@ -68,14 +104,24 @@ function flagRects(id) {
       for (const [x, y] of [[1, 0], [3, 0], [0, 1], [2, 1], [1, 2], [3, 2]]) out.push(R(x, y, 1, 1, '#ffffff'));
       return out;
     }
-    case 'flag_uk': return [R(0, 0, 9, 6, '#012169'), R(0, 0, 1, 1, '#ffffff'), R(1, 1, 1, 1, '#ffffff'), R(2, 2, 1, 1, '#ffffff'), R(6, 3, 1, 1, '#ffffff'), R(7, 4, 1, 1, '#ffffff'), R(8, 5, 1, 1, '#ffffff'), R(8, 0, 1, 1, '#ffffff'), R(7, 1, 1, 1, '#ffffff'), R(6, 2, 1, 1, '#ffffff'), R(2, 3, 1, 1, '#ffffff'), R(1, 4, 1, 1, '#ffffff'), R(0, 5, 1, 1, '#ffffff'), R(3, 0, 3, 6, '#ffffff'), R(0, 2, 9, 2, '#ffffff'), R(4, 0, 1, 6, '#c8102e'), R(0, 2, 9, 2, '#ffffff'), R(0, 2, 9, 1, '#c8102e'), R(0, 3, 9, 1, '#c8102e'), R(4, 0, 1, 6, '#c8102e')];
-    case 'flag_check': {
-      const out = [R(0, 0, 9, 6, '#ffffff')];
-      for (let y = 0; y < 6; y++) for (let x = 0; x < 9; x++) if ((x + y) % 2 === 0) out.push(R(x, y, 1, 1, '#111111'));
+    case 'flag_uk': return [R(0, 0, 9, 6, '#012169'), R(0, 0, 1, 1, '#ffffff'), R(1, 1, 1, 1, '#ffffff'), R(2, 2, 1, 1, '#ffffff'), R(6, 3, 1, 1, '#ffffff'), R(7, 4, 1, 1, '#ffffff'), R(8, 5, 1, 1, '#ffffff'), R(8, 0, 1, 1, '#ffffff'), R(7, 1, 1, 1, '#ffffff'), R(6, 2, 1, 1, '#ffffff'), R(2, 3, 1, 1, '#ffffff'), R(1, 4, 1, 1, '#ffffff'), R(0, 5, 1, 1, '#ffffff'), R(3, 0, 3, 6, '#ffffff'), R(0, 2, 9, 2, '#ffffff'), R(4, 0, 1, 6, '#c8102e'), R(0, 2, 9, 1, '#c8102e'), R(0, 3, 9, 1, '#c8102e')];
+    case 'flag_check':
+    case 'flag_checkred':
+    case 'flag_victory': {
+      const col = id === 'flag_check' ? ['#ffffff', '#111111'] : id === 'flag_checkred' ? ['#ffffff', '#d92b2b'] : ['#111111', '#ffc83a'];
+      const out = [R(0, 0, 9, 6, col[0])];
+      for (let y = 0; y < 6; y++) for (let x = 0; x < 9; x++) if ((x + y) % 2 === 0) out.push(R(x, y, 1, 1, col[1]));
       return out;
     }
     default: return null;
   }
+}
+
+/** The flag as a tiny inline picture for the garage cards. */
+export function flagSvg(id) {
+  const rects = flagRects(id);
+  if (!rects) return '';
+  return `<svg viewBox="0 0 ${FW} ${FH}" preserveAspectRatio="none" shape-rendering="crispEdges">${rects.map(([x, y, w, h, c]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`).join('')}</svg>`;
 }
 
 /** Draws the chosen flag onto the side drawing. base = the player's own drawing canvas; returns a canvas to use as the texture. */
@@ -88,7 +134,7 @@ function composeSide(base, flagId, into) {
   g.drawImage(base, 0, 0);
   for (const [x, y, w, h, c] of rects) {
     g.fillStyle = c;
-    g.fillRect((FLAG_X + x) * CELL, (FLAG_Y + y) * CELL, w * CELL, h * CELL);
+    g.fillRect(Math.round((FLAG_X + x * FLAG_S) * CELL), Math.round((FLAG_Y + y * FLAG_S) * CELL), Math.ceil(w * FLAG_S * CELL), Math.ceil(h * FLAG_S * CELL));
   }
   return out;
 }
@@ -170,8 +216,51 @@ function rimTexture(id) {
     });
     ring(27, 4, '#ffffff');
     disc(6, '#ffffff');
-  } else if (id === 'whl_blue' || id === 'whl_pink') {
-    const col = id === 'whl_blue' ? '#35a7ff' : '#ff4fa3';
+  } else if (id === 'whl_black') {
+    disc(28, '#08080a');
+    spokes(5, 24, 5, '#2b2e35');
+    ring(27, 3, '#4a4f59');
+    disc(6, '#c8102e');
+  } else if (id === 'whl_white') {
+    disc(28, '#f1f3f7');
+    spokes(6, 24, 5, '#d5d9e1');
+    ring(27, 3, '#ffffff');
+    disc(6, '#9aa3b2');
+  } else if (id === 'whl_red') {
+    spokes(5, 24, 6, '#ff2d2d');
+    ring(26, 3, '#ffffff');
+    disc(6, '#ff2d2d');
+  } else if (id === 'whl_bronze') {
+    disc(28, '#241608');
+    spokes(12, 26, 2, '#b8793a');
+    ring(27, 4, '#d9a066');
+    disc(7, '#d9a066');
+  } else if (id === 'whl_chrome') {
+    disc(28, '#cfd6e0');
+    spokes(8, 25, 4, '#ffffff');
+    ring(27, 4, '#ffffff');
+    disc(7, '#8a93a0');
+  } else if (id === 'whl_star') {
+    disc(28, '#14131c');
+    g.fillStyle = '#ffd23b';
+    g.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
+      const r = i % 2 ? 11 : 26;
+      g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+    }
+    g.closePath();
+    g.fill();
+    ring(27, 3, '#ff7a1f');
+    disc(5, '#14131c');
+  } else if (id === 'whl_target') {
+    disc(28, '#e03030');
+    disc(22, '#ffffff');
+    disc(16, '#e03030');
+    disc(10, '#ffffff');
+    disc(4, '#e03030');
+  } else if (id === 'whl_blue' || id === 'whl_pink' || id === 'whl_purple') {
+    const col = id === 'whl_blue' ? '#35a7ff' : id === 'whl_pink' ? '#ff4fa3' : '#a24bff';
     g.shadowColor = col;
     g.shadowBlur = 8;
     spokes(6, 22, 4, col);
@@ -481,6 +570,41 @@ function buildSpoiler(id, k, m) {
     k.paint(8, 1.4, span, x, y + 8, 0);
     k.paint(6, 1.4, span, x - 1, y + 13, 0);
     for (const s of [-1, 1]) k.box(k.carbonMat, 8, 8, 1, x, y + 10.5, s * (span / 2 + 0.5));
+  } else if (id === 'spo_lip') {
+    k.paint(3, 1.2, span - 4, x + 2, y + 0.8, 0);
+  } else if (id === 'spo_wide') {
+    posts(7, 9);
+    k.paint(8, 1.6, span + 10, x, y + 8.5, 0);
+  } else if (id === 'spo_hoop') {
+    posts(16, 10);
+    k.paint(4, 2, span + 4, x, y + 17, 0);
+    for (const s of [-1, 1]) k.paint(4, 17, 1.6, x, y + 8.5, s * 11);
+  } else if (id === 'spo_swan') {
+    posts(11, 9);
+    k.paint(10, 1.6, span, x - 3, y + 12.5, 0);
+    for (const s of [-1, 1]) {
+      k.box(k.darkMat, 5, 1.4, 1.4, x - 1, y + 11.3, s * 9);
+      k.paint(10, 5, 1, x - 3, y + 11, s * (span / 2));
+    }
+  } else if (id === 'spo_triple') {
+    posts(17, 9);
+    k.paint(9, 1.4, span, x, y + 8, 0);
+    k.paint(7, 1.4, span, x - 1, y + 12.5, 0);
+    k.paint(5, 1.4, span, x - 2, y + 17, 0);
+    for (const s of [-1, 1]) k.box(k.carbonMat, 9, 10, 1, x - 1, y + 12.5, s * (span / 2 + 0.5));
+  } else if (id === 'spo_neon') {
+    posts(9, 9);
+    k.box(k.carbonMat, 9, 1.4, span, x, y + 10, 0);
+    k.box(k.neonMat, 1, 1, span, x - 4.6, y + 10, 0);
+    for (const s of [-1, 1]) k.box(k.neonMat, 9, 4, 1, x, y + 10.5, s * (span / 2 + 0.5));
+  } else if (id === 'spo_gold') {
+    posts(6, 9, k.goldMat);
+    k.box(k.goldMat, 7, 1.5, span, x, y + 7.5, 0);
+  } else if (id === 'spo_rainbow') {
+    posts(9, 9);
+    ['#ff3d71', '#ffa62b', '#ffe23b', '#3dff7a', '#2de2ff', '#a24bff'].forEach((col, i) => {
+      k.basic(parseInt(col.slice(1), 16), 8, 1.6, span / 6, x, y + 10, -span / 2 + ((i + 0.5) * span) / 6);
+    });
   } else {
     // stock wing
     posts(6, 9);
@@ -535,6 +659,34 @@ function buildExhaust(id, k, m) {
       k.body.add(mesh);
       flames.push({ x: -13, y: 32, z: s * (m.halfW - 1), scale: 0.7, up: true });
     }
+  } else if (id === 'exh_trio') {
+    for (const z of [-8, 0, 8]) {
+      pipe(2.4, 6, tail - 1.5, y, z, k.chromeMat);
+      flames.push({ x: tail - 5, y, z, scale: 0.8 });
+    }
+  } else if (id === 'exh_center') {
+    pipe(4, 7, tail - 2, y, 0, k.chromeMat);
+    flames.push({ x: tail - 6, y, z: 0, scale: 1.3 });
+  } else if (id === 'exh_gold' || id === 'exh_neon') {
+    const mat = id === 'exh_gold' ? k.goldMat : k.neonMat;
+    for (const z of [-8, 8]) {
+      pipe(3, 7, tail - 2, y, z, mat);
+      flames.push({ x: tail - 6, y, z, scale: 1 });
+    }
+  } else if (id === 'exh_titan') {
+    for (const z of [-11, -5.5, 5.5, 11]) {
+      pipe(2.3, 6, tail - 1.5, y, z, k.titanMat);
+      flames.push({ x: tail - 5, y, z, scale: 0.75 });
+    }
+  } else if (id === 'exh_rocket') {
+    const geo = new THREE.CylinderGeometry(6.5, 3.6, 10, 16);
+    geo.rotateZ(Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, k.darkMat);
+    mesh.position.set(tail - 3.5, y + 0.8, 0);
+    k.body.add(mesh);
+    pipe(5.4, 1, tail - 8, y + 0.8, 0, k.ghost ? k.darkMat : new THREE.MeshBasicMaterial({ color: 0xff7a1f }));
+    pipe(2.8, 1.2, tail - 8.2, y + 0.8, 0, k.ghost ? k.darkMat : new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
+    flames.push({ x: tail - 9, y: y + 0.8, z: 0, scale: 1.8 });
   } else {
     for (const z of [-9, 9]) {
       pipe(2.2, 5, tail - 1.5, y, z, k.darkMat);
@@ -582,12 +734,18 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
   const carbonMat = ghostMat || new THREE.MeshStandardMaterial({ color: 0x0f1013, roughness: 0.35, metalness: 0.5 });
   const chromeMat = ghostMat || new THREE.MeshStandardMaterial({ color: 0xe6e9ef, roughness: 0.08, metalness: 1, envMapIntensity: 1.3 });
 
+  const goldMat = ghostMat || new THREE.MeshStandardMaterial({ color: 0xf2b92e, roughness: 0.18, metalness: 1, envMapIntensity: 1.3 });
+  const titanMat = ghostMat || new THREE.MeshStandardMaterial({ color: 0x5a4ec2, roughness: 0.25, metalness: 1, envMapIntensity: 1.2 });
+  const neonMat = ghostMat || new THREE.MeshBasicMaterial({ color: 0x2dffb0 });
   const k = {
     ghost,
     body,
     darkMat,
     carbonMat,
     chromeMat,
+    goldMat,
+    titanMat,
+    neonMat,
     box(mat, w, h, d, x, y, z, r = 0) {
       const m = new THREE.Mesh(r ? roundedBox(w, h, d, r) : new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
@@ -791,6 +949,7 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
   // underglow
   let glow = null;
   const glowColor = GLOW_COLORS[loadout.glow];
+  const glowItem = itemById(loadout.glow);
   if (!ghost && (glowColor || loadout.glow === 'glow_rainbow')) {
     glow = new THREE.Mesh(
       new THREE.PlaneGeometry(92, 64),
@@ -824,6 +983,11 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
         innerMat.color.copy(tmp.setHSL(((t * 1.1) + 0.12) % 1, 1, 0.85));
       }
       if (glow && loadout.glow === 'glow_rainbow') glow.material.color.copy(tmp.setHSL((t * 0.25) % 1, 1, 0.55));
+      else if (glow && glowItem && glowItem.anim) {
+        const ga = glowItem.anim;
+        if (ga.flip) glow.material.color.setHex(Math.sin(t * ga.speed * 6.283) > 0 ? ga.a : ga.b);
+        else glow.material.color.setHex(ga.a).lerp(tmp.setHex(ga.b), 0.5 + 0.5 * Math.sin(t * ga.speed * 6.283));
+      }
     },
     /** Show or flicker the boost flames. */
     setBoost(on) {

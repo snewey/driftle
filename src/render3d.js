@@ -882,18 +882,16 @@ export class Renderer {
     this.skidDirty = true;
   }
 
-  /** The colour of the player's tyre smoke: their flame colour (rainbow cycles through every hue). */
+  /** The colour of the player's tyre smoke (plain dust unless they own a coloured one). */
   smokeTint(out) {
     const sm = itemById(this.loadout && this.loadout.smoke);
-    if (sm && sm.kind === 'smoke' && sm.id !== 'smoke_match') {
+    if (sm && sm.kind === 'smoke') {
       if (sm.id === 'smoke_dust') return out.set(DUST);
       if (sm.rainbow) return out.setHSL((performance.now() / 1800) % 1, 0.9, 0.6);
       if (sm.anim && sm.anim.hue) return out.setHSL(sm.anim.hue[0] + (sm.anim.hue[1] - sm.anim.hue[0]) * (0.5 + 0.5 * Math.sin(performance.now() / 1000 * sm.anim.speed * 6.283)), 0.95, 0.55);
       return out.set(sm.color);
     }
-    const f = itemById(this.loadout && this.loadout.flame);
-    if (f && f.rainbow) return out.setHSL((performance.now() / 1800) % 1, 0.9, 0.6);
-    return out.set(f && f.outer != null ? f.outer : 0xff9f43);
+    return out.set(DUST);
   }
 
   spawnSmoke(x, z, vx, vz, power = 1) {

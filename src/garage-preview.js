@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeEnvironment } from './env.js';
 import { buildCar, DECAL_CELLS } from './car.js';
+import { itemById } from './catalog.js';
 
 // The camera spots for drawing on the car. angle = how the car is turned (0 shows its right side).
 const VIEWS = {
@@ -36,6 +37,10 @@ export class GaragePreview {
     this.angle = 0.7;
     this.dragging = false;
     this.boost = false;
+    this.smokeOn = false;
+    this.smokeT = 0;
+    this.puffs = [];
+    this.loadout = null;
     this.running = false;
     this.last = 0;
     this.spin = true;
@@ -96,6 +101,7 @@ export class GaragePreview {
       this.scene.remove(this.car.root);
       this.car.dispose();
     }
+    this.loadout = loadout;
     this.car = buildCar(loadout, { decals });
     this.car.setGrid(this.grid);
     this.scene.add(this.car.root);
@@ -178,6 +184,75 @@ export class GaragePreview {
 
   setBoost(on) {
     this.boost = on;
+  }
+
+  /** Tyre smoke on or off in the preview, in the colour of the smoke item you are trying on. */
+  setSmoke(on) {
+    this.smokeOn = on;
+  }
+
+  smokeColor(out, now) {
+    const sm = itemById(this.loadout && this.loadout.smoke);
+    const t = now / 1000;
+    if (sm && sm.rainbow) return out.setHSL((t / 1.8) % 1, 0.9, 0.6);
+    if (sm && sm.anim && sm.anim.hue) return out.setHSL(sm.anim.hue[0] + (sm.anim.hue[1] - sm.anim.hue[0]) * (0.5 + 0.5 * Math.sin(t * sm.anim.speed * 6.283)), 0.95, 0.55);
+    return out.set(sm && sm.color != null ? sm.color : 0xe2d6c8);
+  }
+
+  tickSmoke(dt, now) {
+    if (!this.puffs.length) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grd.addColorStop(0, 'rgba(255,255,255,.9)');
+      grd.addColorStop(0.5, 'rgba(255,255,255,.4)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      for (let i = 0; i < 70; i++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
+        sp.visible = false;
+        this.scene.add(sp);
+        this.puffs.push({ sp, life: 0, max: 1, vx: 0, vy: 0, vz: 0 });
+      }
+      this.puffNext = 0;
+    }
+    if (this.smokeOn && this.car && !this.boxAnim) {
+      this.smokeT += dt;
+      while (this.smokeT > 0.03) {
+        this.smokeT -= 0.03;
+        for (const w of this.car.wheels) {
+          const wp = w.getWorldPosition(new THREE.Vector3());
+          const lp = this.car.root.worldToLocal(wp.clone());
+          if (lp.x > 0) continue; // back tyres only
+          const p = this.puffs[this.puffNext];
+          this.puffNext = (this.puffNext + 1) % this.puffs.length;
+          p.life = p.max = 0.9 + Math.random() * 0.6;
+          p.sp.position.set(wp.x, 5, wp.z);
+          p.vx = (Math.random() - 0.5) * 18;
+          p.vz = (Math.random() - 0.5) * 18;
+          p.vy = 8 + Math.random() * 10;
+          this.smokeColor(p.sp.material.color, now);
+          p.sp.visible = true;
+        }
+      }
+    }
+    for (const p of this.puffs) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.sp.visible = false;
+        continue;
+      }
+      const k = 1 - p.life / p.max;
+      p.sp.position.x += p.vx * dt;
+      p.sp.position.y += p.vy * dt;
+      p.sp.position.z += p.vz * dt;
+      p.sp.scale.setScalar(10 + k * 26);
+      p.sp.material.opacity = 0.75 * (1 - k) * Math.min(1, k * 8);
+    }
   }
 
   /**
@@ -323,11 +398,12 @@ export class GaragePreview {
       this.last = now;
       if (this.spin && !this.dragging) this.angle += dt * 0.35;
       this.tickBoxOpen(dt);
+      this.tickSmoke(dt, now);
       if (this.car && !this.boxAnim) {
         this.car.root.rotation.y = this.angle;
         this.car.update(now / 1000);
         this.car.setBoost(this.boost);
-        for (const w of this.car.wheels) w.rotation.z -= dt * (this.boost ? 28 : 4);
+        for (const w of this.car.wheels) w.rotation.z -= dt * (this.smokeOn ? 28 : 4);
       }
       this.gl.render(this.scene, this.camera);
       requestAnimationFrame(loop);

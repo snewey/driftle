@@ -223,12 +223,12 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 .g-buy { margin-top:auto; border:0; border-radius:6px; padding:6px 8px; background:#ffd23b; color:#1a1400; font:800 11px/1 inherit; cursor:pointer; }
 .g-reward { margin-top:auto; padding:6px 8px; border-radius:6px; border:1px dashed #ffd23b88; color:#ffd23b; font:800 11px/1.2 inherit; text-align:center; letter-spacing:.06em; }
 .g-buy.poor { background:#4a4630; color:#bba96a; }
-#g-draw { display:flex; flex-direction:column; gap:8px; }
+
 .chip-inline.on { background:var(--accent2); color:#06121a; border-color:var(--accent2); }
 .g-btnrow { display:flex; flex-wrap:wrap; gap:6px; }
-.g-body.drawing { grid-template-columns:minmax(300px,56%) 1fr; }
-.g-body.drawing #g-canvas { height:480px; }
-#g-draw .label { margin:4px 0 0; }
+
+
+
 .g-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 #g-swatches { display:flex; gap:5px; flex-wrap:wrap; }
 .swatch { width:22px; height:22px; border-radius:50%; border:2px solid rgba(255,255,255,.3); cursor:pointer; padding:0; }

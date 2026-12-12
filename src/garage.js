@@ -1,42 +1,26 @@
 import { CATALOG, KINDS, GARAGE_KINDS, KIND_LABEL, DEFAULT_LOADOUT, GLOW_COLORS, TOP3_HINT, isFree, itemById, cleanLoadout, BOXES, BOX_ORDER, BOX_ITEMS, RARITY_COLOR, RARITY_LABEL, DUP_REFUND, rollBox } from './catalog.js';
 import { GaragePreview } from './garage-preview.js';
-import { blankDecals, loadDecal, decalIsBlank, CELL, DECAL_CELLS } from './car.js';
+import { blankDecals, flagSvg } from './car.js';
 
-// The garage screen: spin your car, buy and fit parts with Drift Coins, and draw on it.
+// The garage screen: spin your car, open Drift Boxes with Drift Coins and fit what you win.
 // Only signed-in players can open it; the database also refuses anyone else.
 
 const $ = (id) => document.getElementById(id);
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
-const SWATCHES = ['#ffffff', '#111111', '#ff3d71', '#ff8a2b', '#ffd23b', '#4cd964', '#1fc8b4', '#2f6bff', '#8e3bff', '#ff4fa3', '#9aa3b2', '#7a4a2a'];
-const MAX_URL = 88000; // the database accepts drawings up to 90,000 characters
-
-const tri = (a, b, c) => `linear-gradient(90deg,${a} 33%,${b} 33% 66%,${c} 66%)`;
-const tri3 = (a, b, c) => `linear-gradient(180deg,${a} 33%,${b} 33% 66%,${c} 66%)`;
-const FLAG_CSS = {
-  flag_jp: 'radial-gradient(circle at 50% 50%,#bc002d 0 28%,#fff 29%)',
-  flag_fr: tri('#0055a4', '#fff', '#ef4135'),
-  flag_it: tri('#009246', '#fff', '#ce2b37'),
-  flag_ie: tri('#169b62', '#fff', '#ff883e'),
-  flag_de: tri3('#111', '#dd0000', '#ffce00'),
-  flag_nl: tri3('#ae1c28', '#fff', '#21468b'),
-  flag_se: 'linear-gradient(90deg,transparent 30%,#fecc00 30% 45%,transparent 45%),linear-gradient(180deg,#006aa7 38%,#fecc00 38% 62%,#006aa7 62%)',
-  flag_us: 'linear-gradient(135deg,#3c3b6e 0 35%,transparent 35%),repeating-linear-gradient(180deg,#b22234 0 14%,#fff 14% 28%)',
-  flag_uk: 'linear-gradient(90deg,transparent 42%,#c8102e 42% 58%,transparent 58%),linear-gradient(180deg,transparent 40%,#c8102e 40% 60%,transparent 60%),linear-gradient(135deg,#012169 44%,#fff 44% 56%,#012169 56%)',
-  flag_check: 'conic-gradient(#111 25%,#fff 0 50%,#111 0 75%,#fff 0) 0 0/50% 50%',
-};
 
 function cardSwatch(kind, it) {
   if (kind === 'paint' && !it.anim) return `<span class="sw" style="background:${hex(it.color)}"></span>`;
   if (kind === 'flame') return `<span class="sw" style="background:${it.rainbow ? 'linear-gradient(90deg,#f33,#fc3,#3f6,#39f,#c3f)' : `linear-gradient(135deg,${hex(it.outer)},${hex(it.inner)})`}"></span>`;
   if (kind === 'smoke') {
-    if (it.id === 'smoke_match') return '<span class="sw" style="background:linear-gradient(135deg,#ff9f43,#fff3b0)"></span>';
     if (it.rainbow) return '<span class="sw" style="background:linear-gradient(90deg,#f33,#fc3,#3f6,#39f,#c3f)"></span>';
+    if (it.anim && it.anim.hue) return `<span class="sw anim" style="background:linear-gradient(135deg,hsl(${Math.round(it.anim.hue[0] * 360)} 90% 55%),hsl(${Math.round(it.anim.hue[1] * 360)} 90% 55%))"></span>`;
     return `<span class="sw" style="background:${hex(it.color || 0xe2d6c8)}"></span>`;
   }
-  if (kind === 'flag') return `<span class="sw flagsw" style="background:${FLAG_CSS[it.id] || '#2a2d35'}"></span>`;
+  if (kind === 'flag') return `<span class="sw flagsw">${flagSvg(it.id)}</span>`;
   if (kind === 'paint' && it.anim) return `<span class="sw anim" style="background:${it.anim.cycle ? 'conic-gradient(#f33,#fc3,#3f6,#39f,#c3f,#f33)' : it.anim.hue ? 'linear-gradient(135deg,#3df5a0,#6a5cff)' : `linear-gradient(135deg,${hex(it.anim.a)},${hex(it.anim.b)})`}"></span>`;
   if (kind === 'glow') {
     const c = GLOW_COLORS[it.id];
+    if (it.anim) return `<span class="sw anim" style="background:linear-gradient(135deg,${hex(it.anim.a)},${hex(it.anim.b)});box-shadow:0 0 10px currentColor"></span>`;
     return `<span class="sw" style="background:${it.id === 'glow_rainbow' ? 'linear-gradient(90deg,#f33,#fc3,#3f6,#39f,#c3f)' : c ? hex(c) : '#2a2d35'};${c || it.id === 'glow_rainbow' ? 'box-shadow:0 0 10px currentColor' : ''}"></span>`;
   }
   return '';
@@ -52,12 +36,7 @@ export function initGarage({ api, onSaved }) {
   let decals = blankDecals();
   let tab = 'boxes';
   let dirty = false;
-  let tool = 'paint';
-  let color = '#ff3d71';
-  let brush = 1;
   let busy = false;
-  let drawing = false;
-  let undo = [];
 
   const isOwned = (id) => {
     const it = itemById(id);
@@ -82,13 +61,13 @@ export function initGarage({ api, onSaved }) {
   }
 
   function renderTabs() {
-    const tabs = ['boxes', ...GARAGE_KINDS, 'draw'];
+    const tabs = ['boxes', ...GARAGE_KINDS];
     $('g-tabs').innerHTML = '';
     for (const t of tabs) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'g-tab' + (t === tab ? ' on' : '');
-      b.textContent = t === 'draw' ? 'Draw' : t === 'boxes' ? '🎁 DRIFT BOXES' : KIND_LABEL[t];
+      b.textContent = t === 'boxes' ? '🎁 DRIFT BOXES' : KIND_LABEL[t];
       if (t === 'boxes') b.classList.add('boxtab');
       b.addEventListener('click', () => {
         tab = t;
@@ -100,21 +79,7 @@ export function initGarage({ api, onSaved }) {
   }
 
   function renderBody() {
-    const draw = tab === 'draw';
-    $('g-items').classList.toggle('hidden', draw);
     $('g-items').classList.toggle('boxgrid', tab === 'boxes');
-    $('g-draw').classList.toggle('hidden', !draw);
-    $('g-body').classList.toggle('drawing', draw);
-    if (draw !== drawing) {
-      drawing = draw;
-      preview.setGrid(draw);
-      preview.resize();
-      setDrawView(draw ? 'right' : null);
-      if (draw) preview.setZoom(0.72);
-      renderTools();
-      if (draw) msg('Click squares on the car to paint them. Use the view buttons to reach every side.');
-    }
-    if (draw) return;
     const grid = $('g-items');
     grid.innerHTML = '';
     if (tab === 'boxes') return renderBoxes(grid);
@@ -191,7 +156,7 @@ export function initGarage({ api, onSaved }) {
     }
     const note = document.createElement('div');
     note.className = 'muted tiny bx-note';
-    note.textContent = 'Boxes hold paint (including moving paint), flags, tyre smoke colours, wheels and underglow. Everything is for looks only. Earn Drift Coins by finishing races.';
+    note.textContent = 'Every part except the free starters comes from Drift Boxes: paint (including moving paint), wheels, spoilers, exhausts, underglow, tyre smoke colours and flags. Everything is for looks only. Earn Drift Coins by finishing races.';
     grid.appendChild(note);
   }
 
@@ -277,170 +242,6 @@ export function initGarage({ api, onSaved }) {
     }
   }
 
-  // ---- drawing: click squares on the car -------------------------------------------------
-
-  const rgba = (g, cx, cy) => g.getImageData(cx * CELL + CELL / 2, cy * CELL + CELL / 2, 1, 1).data;
-  const same = (p, q) => (p[3] === 0 && q[3] === 0) || (p[0] === q[0] && p[1] === q[1] && p[2] === q[2] && p[3] === q[3]);
-
-  function renderTools() {
-    const sw = $('g-swatches');
-    sw.innerHTML = '';
-    for (const c of SWATCHES) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'swatch' + (c === color ? ' on' : '');
-      b.style.background = c;
-      b.addEventListener('click', () => {
-        color = c;
-        if (tool === 'erase' || tool === 'pick') tool = 'paint';
-        $('g-color').value = c;
-        renderTools();
-      });
-      sw.appendChild(b);
-    }
-    for (const t of document.querySelectorAll('#g-tools [data-tool]')) t.classList.toggle('on', t.dataset.tool === tool);
-    for (const t of document.querySelectorAll('#g-sizes [data-size]')) t.classList.toggle('on', +t.dataset.size === brush);
-    if (preview) preview.setPaintMode(tab === 'draw' && tool !== 'turn', paintHandlers);
-  }
-
-  function snapshot() {
-    undo.push({
-      side: decals.side.getContext('2d').getImageData(0, 0, decals.side.width, decals.side.height),
-      top: decals.top.getContext('2d').getImageData(0, 0, decals.top.width, decals.top.height),
-    });
-    if (undo.length > 30) undo.shift();
-  }
-
-  function stampCells(which, cx, cy) {
-    const g = decals[which].getContext('2d');
-    const [W, H] = DECAL_CELLS[which];
-    const off = Math.floor((brush - 1) / 2);
-    for (let y = 0; y < brush; y++) {
-      for (let x = 0; x < brush; x++) {
-        const X = cx - off + x;
-        const Y = cy - off + y;
-        if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
-        if (tool === 'erase') g.clearRect(X * CELL, Y * CELL, CELL, CELL);
-        else {
-          g.clearRect(X * CELL, Y * CELL, CELL, CELL);
-          g.fillStyle = color;
-          g.fillRect(X * CELL, Y * CELL, CELL, CELL);
-        }
-      }
-    }
-  }
-
-  // Every square between two hits, so quick drags leave no gaps.
-  function line(which, x0, y0, x1, y1) {
-    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-    for (let i = 0; i <= n; i++) stampCells(which, Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n));
-  }
-
-  function floodFill(which, cx, cy) {
-    const g = decals[which].getContext('2d');
-    const [W, H] = DECAL_CELLS[which];
-    const target = rgba(g, cx, cy).slice();
-    const c = document.createElement('canvas').getContext('2d');
-    c.fillStyle = color;
-    c.fillRect(0, 0, 1, 1);
-    const want = c.getImageData(0, 0, 1, 1).data;
-    if (same(target, want)) return;
-    const seen = new Uint8Array(W * H);
-    const stack = [[cx, cy]];
-    while (stack.length) {
-      const [x, y] = stack.pop();
-      if (x < 0 || y < 0 || x >= W || y >= H || seen[y * W + x]) continue;
-      seen[y * W + x] = 1;
-      if (!same(rgba(g, x, y), target)) continue;
-      g.clearRect(x * CELL, y * CELL, CELL, CELL);
-      g.fillStyle = color;
-      g.fillRect(x * CELL, y * CELL, CELL, CELL);
-      stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
-    }
-  }
-
-  let lastHit = null;
-  const paintHandlers = {
-    down(hit) {
-      lastHit = null;
-      if (!hit) return;
-      if (tool === 'pick') {
-        const d = rgba(decals[hit.which].getContext('2d'), hit.cx, hit.cy);
-        if (d[3] > 0) {
-          color = '#' + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
-          $('g-color').value = color;
-          tool = 'paint';
-          renderTools();
-          msg('Colour picked.');
-        }
-        return;
-      }
-      snapshot();
-      if (tool === 'fill') floodFill(hit.which, hit.cx, hit.cy);
-      else {
-        stampCells(hit.which, hit.cx, hit.cy);
-        lastHit = hit;
-      }
-      preview.markDecalsChanged();
-      touched();
-    },
-    move(hit) {
-      if (!hit || tool === 'fill' || tool === 'pick') return;
-      if (lastHit && lastHit.which === hit.which) line(hit.which, lastHit.cx, lastHit.cy, hit.cx, hit.cy);
-      else stampCells(hit.which, hit.cx, hit.cy);
-      lastHit = hit;
-      preview.markDecalsChanged();
-    },
-    up() {
-      lastHit = null;
-    },
-  };
-
-  function setDrawView(name) {
-    preview.setView(name);
-    for (const b of document.querySelectorAll('#g-views [data-view]')) b.classList.toggle('on', b.dataset.view === name);
-  }
-
-  function wireDrawing() {
-    $('g-color').addEventListener('input', (e) => {
-      color = e.target.value;
-      if (tool === 'erase' || tool === 'pick') tool = 'paint';
-      renderTools();
-    });
-    for (const t of document.querySelectorAll('#g-tools [data-tool]')) {
-      t.addEventListener('click', () => {
-        tool = t.dataset.tool;
-        renderTools();
-      });
-    }
-    for (const t of document.querySelectorAll('#g-sizes [data-size]')) {
-      t.addEventListener('click', () => {
-        brush = +t.dataset.size;
-        renderTools();
-      });
-    }
-    for (const b of document.querySelectorAll('#g-views [data-view]')) b.addEventListener('click', () => setDrawView(b.dataset.view));
-    $('g-turn-l').addEventListener('click', () => preview.turn(-Math.PI / 12));
-    $('g-turn-r').addEventListener('click', () => preview.turn(Math.PI / 12));
-    $('g-zoom-in').addEventListener('click', () => preview.setZoom(preview.zoom * 0.85));
-    $('g-zoom-out').addEventListener('click', () => preview.setZoom(preview.zoom / 0.85));
-    $('g-undo').addEventListener('click', () => {
-      const st = undo.pop();
-      if (!st) return;
-      decals.side.getContext('2d').putImageData(st.side, 0, 0);
-      decals.top.getContext('2d').putImageData(st.top, 0, 0);
-      preview.markDecalsChanged();
-      touched();
-    });
-    $('g-clear').addEventListener('click', () => {
-      if (decalIsBlank(decals.side) && decals.top && decalIsBlank(decals.top)) return;
-      snapshot();
-      for (const w of ['side', 'top']) decals[w].getContext('2d').clearRect(0, 0, decals[w].width, decals[w].height);
-      preview.markDecalsChanged();
-      touched();
-    });
-  }
-
   // ---- open / save / close ---------------------------------------------------------------
 
   async function open(uid) {
@@ -448,12 +249,11 @@ export function initGarage({ api, onSaved }) {
     $('garage').classList.remove('hidden');
     if (!preview) {
       preview = new GaragePreview($('g-canvas'));
-      wireDrawing();
-      $('g-flame').addEventListener('click', (e) => {
+      $('g-smoke').addEventListener('click', (e) => {
         const on = e.currentTarget.dataset.on !== '1';
         e.currentTarget.dataset.on = on ? '1' : '0';
-        e.currentTarget.textContent = on ? 'BOOST FLAMES: ON' : 'BOOST FLAMES: OFF';
-        preview.setBoost(on);
+        e.currentTarget.textContent = on ? 'TYRE SMOKE: ON' : 'TYRE SMOKE: OFF';
+        preview.setSmoke(on);
         e.currentTarget.blur();
       });
       $('g-close').addEventListener('click', close);
@@ -472,16 +272,14 @@ export function initGarage({ api, onSaved }) {
       setCoins(c);
       saved = cleanLoadout(row);
       draft = { ...saved };
-      decals = { side: await loadDecal(row && row.decal_side, 'side'), top: await loadDecal(row && row.decal_top, 'top') };
-      undo = [];
+      decals = blankDecals(); // the old drawing feature is gone: saving clears any old drawing
       dirty = false;
       $('g-save').classList.remove('pulse');
       rebuildPreview();
       renderTabs();
-      renderTools();
       renderBody();
       if (fresh.length) msg(`🏆 You finished in the official top 3! Unlocked: ${fresh.map((id) => itemById(id).name).join(' and ')}.`);
-      else msg('Pick a part to try it on. Free parts are yours already; buy the rest with Drift Coins.');
+      else msg('Pick a part to try it on. Open Drift Boxes to unlock more.');
     } catch (e) {
       msg('Could not load your garage: ' + (e.message || e), true);
     }
@@ -497,13 +295,10 @@ export function initGarage({ api, onSaved }) {
         removed.push(itemById(draft[k]).name);
       }
     }
-    const sideUrl = decalIsBlank(decals.side) ? '' : decals.side.toDataURL('image/png');
-    const topUrl = decalIsBlank(decals.top) ? '' : decals.top.toDataURL('image/png');
-    if (sideUrl.length > MAX_URL || topUrl.length > MAX_URL) return msg('That drawing is too detailed to save. Clear a little and try again.', true);
     busy = true;
     msg('Saving...');
     try {
-      await api.saveLoadout(final, sideUrl, topUrl);
+      await api.saveLoadout(final, '', '');
       saved = final;
       draft = { ...final };
       dirty = false;
