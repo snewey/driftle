@@ -535,3 +535,10 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 #daily-claim:disabled { background:#8c857b; filter:none; cursor:default; }
 @media (max-width:640px) { .dl-days { grid-template-columns:repeat(4,1fr); } #garage .g-head h2 { font-size:24px; } }
 .dl-day b { color:#15110e; }
+
+/* locked while not signed in, and the saved-time row on the boards */
+.hm-tile, .hm-daily { position:relative; }
+.hm-tile.locked, .hm-daily.locked { opacity:.6; }
+.hm-tile.locked::after, .hm-daily.locked::after { content:'SIGN IN'; position:absolute; top:8px; right:10px; font:800 10px/1 var(--hm-display); letter-spacing:.1em; background:#e5352b; color:#fff; padding:3px 6px; }
+.hm-daily.locked::after { top:50%; transform:translateY(-50%); }
+#home .hm-lb li.wouldbe, #menu #leaderboard li.wouldbe { border:2px dashed currentColor; opacity:.85; }

@@ -122,3 +122,17 @@ test('dailyState: claim once a day, a missed day starts over, day 7 wraps to day
   assert.deepEqual(dailyState({ lastDay: '2026-12-11', streak: 7 }, '2026-12-12'), { next: 1, canClaim: true });
   assert.deepEqual(dailyState({ lastDay: '2026-12-09', streak: 5 }, '2026-12-12'), { next: 1, canClaim: true });
 });
+
+test('Hot Pink is the only free paint; every other paint is a Drift Box prize', () => {
+  const free = CATALOG.paint.filter(isFree).map((p) => p.id);
+  assert.deepEqual(free, ['paint_pink']);
+  for (const p of CATALOG.paint.filter((x) => x.id !== 'paint_pink')) assert.ok(p.box && p.rarity, p.id);
+});
+
+test('database: daily reward needs a race first, guests cannot post, and non-signed-in times only get a would-be rank', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/0012_drift_boxes.sql', import.meta.url), 'utf8');
+  assert.ok(sql.includes("raise exception 'finish a race today first'"));
+  assert.ok(sql.includes('create or replace function public.rank_for_time'));
+  assert.ok(sql.includes('daily_bests_no_guests'));
+  assert.ok(/get_leaderboard[\s\S]*not coalesce\(au\.is_anonymous, false\)/.test(sql));
+});

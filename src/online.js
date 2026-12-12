@@ -27,12 +27,18 @@ function niceError(err) {
 export async function currentUser() {
   if (!supabase) return null;
   const { data } = await supabase.auth.getSession();
-  return data.session ? data.session.user : null;
+  const u = data.session ? data.session.user : null;
+  // Guest (anonymous) sessions from older versions are signed out: only signed-in players are on the board.
+  if (u && u.is_anonymous) {
+    await supabase.auth.signOut().catch(() => {});
+    return null;
+  }
+  return u;
 }
 
 export function onAuthChange(cb) {
   if (!supabase) return;
-  supabase.auth.onAuthStateChange((_evt, session) => setTimeout(() => cb(session ? session.user : null), 0));
+  supabase.auth.onAuthStateChange((_evt, session) => setTimeout(() => cb(session && !session.user.is_anonymous ? session.user : null), 0));
 }
 
 const GUEST_NAME = /^driver-\d+$/i;
@@ -254,11 +260,18 @@ export async function openBox(tier) {
   return data;
 }
 
+/** Where a time would place on today's worldwide board (for players who are not signed in): { rank, total }. */
+export async function rankForTime(day, timeMs) {
+  const { data, error } = await supabase.rpc('rank_for_time', { p_day: day, p_time_ms: Math.round(timeMs) });
+  if (error) throw new Error(error.message);
+  return { rank: Number(data.rank), total: Number(data.total) };
+}
+
 /** Daily reward state: { today, lastDay, streak, next, canClaim }. */
 export async function getDaily() {
   const { data, error } = await supabase.rpc('get_daily');
   if (error) throw new Error(error.message);
-  return { today: data.today, lastDay: data.last_day, streak: data.streak, next: data.next, canClaim: data.can_claim };
+  return { today: data.today, lastDay: data.last_day, streak: data.streak, next: data.next, canClaim: data.can_claim, raced: !!data.raced };
 }
 
 /** Claims today's reward. Returns { day, box, gained, coins, items }: box is 'dust' or 'heat' on box days (items are what came out), gained is the coins on coin days. */

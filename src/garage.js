@@ -392,6 +392,10 @@ export function mockGarageApi() {
       persist();
     },
     // daily reward on the test page: the "day" can be skipped forward so all seven days can be tried
+    markRaced: () => {
+      st.racedDay = fakeToday();
+      persist();
+    },
     advanceDay: () => {
       st.dayShift = (st.dayShift || 0) + 1;
       persist();
@@ -399,12 +403,13 @@ export function mockGarageApi() {
     getDaily: async () => {
       const today = fakeToday();
       const d = dailyState(st.daily, today);
-      return { today, lastDay: st.daily ? st.daily.lastDay : null, streak: st.daily ? st.daily.streak : 0, next: d.next, canClaim: d.canClaim };
+      return { today, lastDay: st.daily ? st.daily.lastDay : null, streak: st.daily ? st.daily.streak : 0, next: d.next, canClaim: d.canClaim, raced: st.racedDay === today };
     },
     claimDaily: async () => {
       const today = fakeToday();
       const d = dailyState(st.daily, today);
       if (!d.canClaim) throw new Error('already claimed today');
+      if (st.racedDay !== today) throw new Error('finish a race today first');
       const reward = DAILY_REWARDS[d.next - 1];
       st.daily = { lastDay: today, streak: d.next };
       let out;

@@ -8,6 +8,19 @@ alter table public.shop_items add column if not exists box_only boolean not null
 alter table public.shop_items add column if not exists rarity text check (rarity in ('common','rare','epic','legendary'));
 
 insert into public.shop_items (id, kind, name, cost) values
+  ('paint_red', 'paint', 'Racing Red', 999999),
+  ('paint_orange', 'paint', 'Sunset Orange', 999999),
+  ('paint_yellow', 'paint', 'Lemon', 999999),
+  ('paint_green', 'paint', 'Lime', 999999),
+  ('paint_teal', 'paint', 'Teal', 999999),
+  ('paint_blue', 'paint', 'Royal Blue', 999999),
+  ('paint_white', 'paint', 'Snow', 999999),
+  ('paint_black', 'paint', 'Coal', 999999),
+  ('paint_violet', 'paint', 'Violet', 999999),
+  ('paint_sky', 'paint', 'Sky Blue', 999999),
+  ('paint_maroon', 'paint', 'Maroon', 999999),
+  ('paint_forest', 'paint', 'Forest', 999999),
+  ('paint_lilac', 'paint', 'Lilac', 999999),
   ('paint_matte', 'paint', 'Matte Black', 999999),
   ('paint_mint', 'paint', 'Matte Mint', 999999),
   ('paint_navy', 'paint', 'Matte Navy', 999999),
@@ -156,6 +169,19 @@ on conflict (id) do update set kind = excluded.kind, name = excluded.name, cost 
 
 update public.shop_items set box_only = true, rarity = v.rarity
 from (values
+  ('paint_red', 'common'),
+  ('paint_orange', 'common'),
+  ('paint_yellow', 'common'),
+  ('paint_green', 'common'),
+  ('paint_teal', 'common'),
+  ('paint_blue', 'common'),
+  ('paint_white', 'common'),
+  ('paint_black', 'common'),
+  ('paint_violet', 'common'),
+  ('paint_sky', 'common'),
+  ('paint_maroon', 'common'),
+  ('paint_forest', 'common'),
+  ('paint_lilac', 'common'),
   ('paint_matte', 'common'),
   ('paint_mint', 'common'),
   ('paint_navy', 'common'),
@@ -300,6 +326,11 @@ from (values
   ('flag_victory', 'legendary')
 ) as v (id, rarity) where public.shop_items.id = v.id;
 
+-- Paints that used to be free are now Drift Box prizes. Anyone who is driving one right now keeps it.
+insert into public.unlocks (user_id, item_id)
+select l.user_id, l.paint from public.loadouts l join public.shop_items si on si.id = l.paint where si.box_only
+on conflict do nothing;
+
 alter table public.loadouts add column if not exists smoke text not null default 'smoke_dust' references public.shop_items (id);
 alter table public.loadouts add column if not exists flag text not null default 'flag_none' references public.shop_items (id);
 
@@ -316,6 +347,7 @@ declare
   have integer;
 begin
   if uid is null then raise exception 'not signed in'; end if;
+  if public.is_guest() then raise exception 'create a free account first'; end if;
   if not exists (select 1 from public.profiles where id = uid) then raise exception 'no profile'; end if;
   select * into it from public.shop_items where id = p_item;
   if not found then raise exception 'unknown item'; end if;
@@ -415,6 +447,7 @@ declare
   rolled jsonb;
 begin
   if uid is null then raise exception 'not signed in'; end if;
+  if public.is_guest() then raise exception 'create a free account first'; end if;
   if not exists (select 1 from public.profiles where id = uid) then raise exception 'no profile'; end if;
   price := case p_tier
     when 'dust' then 500
@@ -457,6 +490,7 @@ declare
   can boolean := true;
 begin
   if uid is null then raise exception 'not signed in'; end if;
+  if public.is_guest() then raise exception 'create a free account first'; end if;
   select * into dl from public.daily_login where user_id = uid;
   if found then
     if dl.last_day = today then
@@ -466,7 +500,8 @@ begin
       nxt := (dl.streak % 7) + 1;
     end if;
   end if;
-  return jsonb_build_object('today', today, 'last_day', dl.last_day, 'streak', coalesce(dl.streak, 0), 'next', nxt, 'can_claim', can);
+  return jsonb_build_object('today', today, 'last_day', dl.last_day, 'streak', coalesce(dl.streak, 0), 'next', nxt, 'can_claim', can,
+    'raced', exists (select 1 from public.daily_bests b where b.user_id = uid and b.day = today));
 end $$;
 revoke all on function public.get_daily() from public, anon;
 grant execute on function public.get_daily() to authenticated;
@@ -487,7 +522,9 @@ declare
   have integer;
 begin
   if uid is null then raise exception 'not signed in'; end if;
+  if public.is_guest() then raise exception 'create a free account first'; end if;
   if not exists (select 1 from public.profiles where id = uid) then raise exception 'no profile'; end if;
+  if not exists (select 1 from public.daily_bests b where b.user_id = uid and b.day = today) then raise exception 'finish a race today first'; end if;
   insert into public.wallets (user_id) values (uid) on conflict do nothing;
   select coins into have from public.wallets where user_id = uid for update;
   select * into dl from public.daily_login where user_id = uid for update;
@@ -515,18 +552,51 @@ returns table (rank bigint, user_id uuid, name text, time_ms integer,
                car text, paint text, flame text, exhaust text, spoiler text, wheels text, glow text, smoke text, flag text)
 language sql
 stable
+security definer
 set search_path = ''
 as $$
   select rank() over (order by b.time_ms), b.user_id, p.name, b.time_ms,
          l.car, l.paint, l.flame, l.exhaust, l.spoiler, l.wheels, l.glow, l.smoke, l.flag
   from public.daily_bests b
   join public.profiles p on p.id = b.user_id
+  join auth.users au on au.id = b.user_id and not coalesce(au.is_anonymous, false)
   left join public.loadouts l on l.user_id = b.user_id
   where b.day = p_day
   order by b.time_ms
   limit least(coalesce(p_limit, 50), 100);
 $$;
 grant execute on function public.get_leaderboard(date, integer) to anon, authenticated;
+
+-- Players who are not signed in are not on the leaderboard. Their time stays in their own browser, and this tells them where it would place.
+create or replace function public.rank_for_time(p_day date, p_time_ms integer)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object('rank', count(*) filter (where b.time_ms < p_time_ms) + 1, 'total', count(*))
+  from public.daily_bests b
+  join auth.users au on au.id = b.user_id and not coalesce(au.is_anonymous, false)
+  where b.day = p_day;
+$$;
+revoke all on function public.rank_for_time(date, integer) from public;
+grant execute on function public.rank_for_time(date, integer) to anon, authenticated;
+
+-- The server refuses to post a time for a guest (anonymous) session, and the old guest times are removed from the boards.
+create or replace function public.no_guest_times()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if public.is_guest() then raise exception 'create a free account to post times'; end if;
+  return new;
+end $$;
+drop trigger if exists daily_bests_no_guests on public.daily_bests;
+create trigger daily_bests_no_guests before insert on public.daily_bests for each row execute function public.no_guest_times();
+delete from public.daily_bests where user_id in (select id from auth.users where coalesce(is_anonymous, false));
+delete from public.daily_runs where user_id in (select id from auth.users where coalesce(is_anonymous, false));
 
 -- Saving a car now includes smoke and flag. The old 9-argument set_loadout stays so nothing breaks while the new game rolls out.
 create or replace function public.set_loadout_v2(p_paint text, p_flame text, p_exhaust text, p_spoiler text, p_wheels text, p_glow text, p_smoke text, p_flag text, p_side text, p_top text)
@@ -538,6 +608,7 @@ as $$
 declare uid uuid := auth.uid();
 begin
   if uid is null then raise exception 'not signed in'; end if;
+  if public.is_guest() then raise exception 'create a free account first'; end if;
   if not exists (select 1 from public.profiles where id = uid) then raise exception 'no profile'; end if;
   perform public.require_owned(uid, p_paint, 'paint');
   perform public.require_owned(uid, p_flame, 'flame');

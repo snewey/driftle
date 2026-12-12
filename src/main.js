@@ -97,13 +97,19 @@ function needAccountPrompt(text) {
   $('auth').classList.remove('hidden');
   $('auth-email').focus();
 }
+const LOCKED_TILES = ['home-garage', 'home-boxes', 'home-daily', 'home-archive'];
+/** Only signed-in players can use the garage, Drift Boxes, the daily reward and past tracks; everyone can play and see the leaderboard. */
+function updateLocks() {
+  const locked = onlineAvailable && !account;
+  for (const id of LOCKED_TILES) $(id).classList.toggle('locked', locked);
+}
 function openGarageScreen(mode) {
   if (!onlineAvailable) return garageUI.open('demo-user', mode);
-  if (!account || account.guest) return needAccountPrompt(mode === 'boxes' ? 'Create a free account to open Drift Boxes.' : 'Create a free account to customise your car.');
+  if (!account) return needAccountPrompt(mode === 'boxes' ? 'Create a free account to open Drift Boxes.' : 'Create a free account to customise your car.');
   garageUI.open(account.user.id, mode);
 }
 
-const dailyApi = () => (onlineAvailable ? (account && !account.guest ? online : null) : mockApi);
+const dailyApi = () => (onlineAvailable ? (account ? online : null) : mockApi);
 let dailyInfo = null;
 let dailyBusy = false;
 const rewardLabel = (r) => (r.box ? `${BOXES[r.box].name.replace(' BOX', '')} Box` : `◎ ${r.coins}`);
@@ -124,8 +130,8 @@ async function refreshDaily() {
     return;
   }
   const d = dailyInfo;
-  sub.textContent = d.canClaim ? `Day ${d.next} is ready. Claim it!` : `Claimed. Day ${d.next} tomorrow`;
-  $('hd-dot').classList.toggle('hidden', !d.canClaim);
+  sub.textContent = !d.canClaim ? `Claimed. Day ${d.next} tomorrow` : d.raced ? `Day ${d.next} is ready. Claim it!` : `Day ${d.next}: finish a race today to claim`;
+  $('hd-dot').classList.toggle('hidden', !(d.canClaim && d.raced));
 }
 function renderDaily() {
   const d = dailyInfo;
@@ -140,20 +146,21 @@ function renderDaily() {
     wrap.appendChild(cell);
   }
   const btn = $('daily-claim');
-  btn.disabled = !d || !d.canClaim || dailyBusy;
-  btn.textContent = !d ? 'SIGN IN TO CLAIM' : d.canClaim ? `CLAIM DAY ${d.next}` : 'COME BACK TOMORROW';
+  btn.disabled = !d || !d.canClaim || !d.raced || dailyBusy;
+  btn.textContent = !d ? 'SIGN IN TO CLAIM' : !d.canClaim ? 'COME BACK TOMORROW' : !d.raced ? 'RACE FIRST TO CLAIM' : `CLAIM DAY ${d.next}`;
+  $('daily-msg').textContent = d && d.canClaim && !d.raced ? 'Finish a race on today\'s stage first, then come back to claim your reward.' : $('daily-msg').textContent;
   $('daily-test').classList.toggle('hidden', !(mockApi && mockApi.isTest));
 }
 async function openDaily() {
   if (!dailyApi()) return needAccountPrompt('Create a free account to collect your daily reward.');
+  $('daily-msg').textContent = '';
   await refreshDaily();
   renderDaily();
-  $('daily-msg').textContent = '';
   show('daily', true);
 }
 async function claimDailyReward() {
   const api = dailyApi();
-  if (!api || dailyBusy || !dailyInfo || !dailyInfo.canClaim) return;
+  if (!api || dailyBusy || !dailyInfo || !dailyInfo.canClaim || !dailyInfo.raced) return;
   dailyBusy = true;
   renderDaily();
   try {
@@ -332,6 +339,16 @@ async function refreshMenuData() {
     boardKind = 'local';
   }
 
+  // not signed in: your saved time is not on the board, but we can say where it would place
+  let wouldBe = null;
+  if (!account && onlineAvailable && boardKind === 'online' && !isArchive && pb) {
+    try {
+      wouldBe = await online.rankForTime(dayKey, pb.timeMs);
+    } catch (err) {
+      console.error('Could not work out where your best would place', err);
+    }
+  }
+
   if (opponent && !board.some((r) => r.runId === opponent.runId)) opponent = null;
   cacheBoard = board;
   renderGhostRow();
@@ -347,7 +364,7 @@ async function refreshMenuData() {
   $('lb-title').textContent = (isArchive ? 'LEADERBOARD FOR THIS DAY' : boardKind === 'online' ? "TODAY'S WORLDWIDE LEADERBOARD" : 'YOUR BEST TIMES TODAY');
   $('lb-note').textContent =
     boardKind === 'online'
-      ? (account ? 'One best time per driver. Click a name to watch or race them.' : 'One best time per driver. Click a name to watch or race them. Finish a run and you are on the board.') +
+      ? (account ? 'One best time per driver. Click a name to watch or race them.' : 'One best time per driver. Click a name to watch or race them. Sign in to post your own time.') +
         (board.standing ? ` You are #${board.standing.rank} of ${board.standing.total} today.` : '')
       : 'Offline leaderboard (this browser only).';
   const lead = board.length ? board[0].timeMs : 0;
@@ -415,6 +432,24 @@ async function refreshMenuData() {
     li.children[2].textContent = fmt(r.timeMs);
     hl.appendChild(li);
   });
+
+  // not signed in: your saved time is not on the board, but here is where it would place
+  if (wouldBe) {
+    for (const [target, label] of [[hl, 'Your best (not signed in)'], [list, 'Your time']]) {
+      const li = document.createElement('li');
+      li.className = 'wouldbe';
+      li.innerHTML = '<span class="rk"></span><span class="who"></span><b class="tm"></b>';
+      li.children[0].textContent = '#' + wouldBe.rank;
+      li.children[1].textContent = label;
+      li.children[2].textContent = fmt(pb.timeMs);
+      li.title = 'Saved on this device. Sign in to post it to the leaderboard.';
+      target.appendChild(li);
+    }
+    const note = document.createElement('li');
+    note.className = 'empty';
+    note.textContent = 'Sign in to put your time on the leaderboard.';
+    hl.appendChild(note);
+  }
 }
 
 // ---- ghost -----------------------------------------------------------------
@@ -566,15 +601,6 @@ async function onFinish() {
   const inputsData = packInputs(sim.inputRuns);
   const wait = new Promise((r) => setTimeout(r, 900));
   let res = null;
-  if (!isArchive && !account && onlineAvailable && !track.slideTest) {
-    // first finished run without an account: start a guest session so the time is posted (Driver-######)
-    try {
-      const g = await signInAsGuest();
-      setAccount(g.user, g.name);
-    } catch (err) {
-      console.error('Could not start a guest session', err);
-    }
-  }
   try {
     if (track.slideTest) {
       // test physics (?slide=1 or ?slide=0 in the address): never saved, so it can't land on the real leaderboard
@@ -584,8 +610,19 @@ async function onFinish() {
   } catch (err) {
     console.error('Could not save run', err);
   }
+  // not signed in: the time stays on this device, but we can still say where it would place on today's board
+  let wouldBe = null;
+  if (!account && onlineAvailable && !isArchive && !track.slideTest) {
+    try {
+      wouldBe = await online.rankForTime(dayKey, timeMs);
+    } catch (err) {
+      console.error('Could not work out where that time would place', err);
+    }
+  }
+  if (mockApi && mockApi.markRaced && !isArchive) mockApi.markRaced(); // test page: counts as today's race for the daily reward
   await wait;
   await refreshMenuData();
+  refreshDaily();
   if (state !== 'finished') return; // player already restarted
 
   $('finish-time').textContent = fmt(timeMs);
@@ -636,10 +673,14 @@ async function onFinish() {
     if (res.wallet != null) setCoinBadge(res.wallet);
     if (res.rank <= 3) cb.insertAdjacentHTML('beforeend', '<div class="unlock-line">🏆 You are in the top 3! Still there when the day ends (midnight UTC)? You unlock the Rainbow underglow.</div>');
   } else if (!account) {
-    cb.textContent = onlineAvailable ? 'Could not post your time. Check your connection.' : 'Sign in to earn Drift Coins for every race and spend them in the garage.';
+    cb.innerHTML = wouldBe
+      ? `<div class="guest-line">Not on the leaderboard: you are not signed in.</div><div class="muted tiny">Your time is saved on this device. Signed in, it would place <b>#${wouldBe.rank}</b> of ${wouldBe.total + 1} today. Sign in to post your times, earn Drift Coins and open Drift Boxes.</div>`
+      : onlineAvailable
+        ? 'Your time is saved on this device only. Sign in to post it to the leaderboard and earn Drift Coins.'
+        : 'Sign in to earn Drift Coins for every race and spend them in the garage.';
     cb.classList.remove('hidden');
   } else cb.classList.add('hidden');
-  lastResult = { timeMs, rank: res && res.rank ? res.rank : null, drift: driftScore ? driftScore.total() : null };
+  lastResult = { timeMs, rank: account && res && res.rank ? res.rank : null, drift: driftScore ? driftScore.total() : null };
   const realRun = !track.slideTest && !isArchive && res && res.rank;
   const stEl = $('fin-streak');
   if (realRun) {
@@ -657,7 +698,8 @@ async function onFinish() {
     const pos = cacheBoard.findIndex((r) => r.runId === ahead.runId) + 1;
     $('fin-rival-text').textContent = `You're ${((timeMs - ahead.timeMs) / 1000).toFixed(3)}s behind #${pos} ${ahead.name}`;
   }
-  $('fin-rank-n').textContent = res && res.rank ? '#' + res.rank : '-';
+  $('fin-rank-n').textContent = !account && wouldBe ? '#' + wouldBe.rank : account && res && res.rank ? '#' + res.rank : '-';
+  $('fin-rank-n').title = !account && wouldBe ? 'Where it would place if you signed in' : '';
   $('fin-drift').textContent = driftScore ? String(driftScore.total()) : '-';
   const top = (cacheBoard || []).reduce((m, r) => Math.min(m, r.timeMs), Infinity);
   const gapEl = $('fin-gap');
@@ -1119,9 +1161,9 @@ function setAccount(user, name) {
     ni.value = getSavedName();
     $('name-save').classList.add('hidden');
     $('name-msg').textContent = '';
-    $('name-label').textContent = onlineAvailable ? 'GUEST NAME (ONLY YOU SEE THIS)' : 'GUEST NAME (NOT POSTED ONLINE)';
+    $('name-label').textContent = onlineAvailable ? 'YOUR NAME (SHOWN ONLY ON THIS DEVICE)' : 'GUEST NAME (NOT POSTED ONLINE)';
     $('account-text').textContent = onlineAvailable
-      ? 'Finish a run and you join the worldwide leaderboard as a numbered guest driver. Create a free account to pick a name and customise your car.'
+      ? 'You are not signed in. You can play and see the leaderboard, but your times stay on this device. Create a free account to post times, earn Drift Coins and customise your car.'
       : 'Playing as a guest. Your times are NOT on the worldwide leaderboard. Create a free account to post them.';
     $('account-text').classList.add('warn');
     $('account-btn').textContent = 'CREATE ACCOUNT / SIGN IN';
@@ -1136,6 +1178,7 @@ function setAccount(user, name) {
   setCoinBadge(null);
   if (account && !account.guest) loadMyGarage(user.id);
   refreshDaily();
+  updateLocks();
   refreshMenuData();
 }
 
@@ -1245,6 +1288,7 @@ if (onlineAvailable) {
   });
   setAuthMode('in');
   setAccount(null);
+  updateLocks();
   currentUser().then(async (u) => {
     if (u) {
       try {
@@ -1299,7 +1343,10 @@ $('home-play').addEventListener('click', () => {
 // the old track screen (leaderboard, replays, rival ghosts, driver name) is still one tap away
 $('home-board').addEventListener('click', showTrackScreen);
 $('menu-home').addEventListener('click', showHome);
-$('home-archive').addEventListener('click', openArchive);
+$('home-archive').addEventListener('click', () => {
+  if (onlineAvailable && !account) return needAccountPrompt('Create a free account to race past tracks.');
+  openArchive();
+});
 $('archive-close').addEventListener('click', showHome);
 
 function openArchive() {
@@ -1332,6 +1379,11 @@ function openArchive() {
 // Dev-only helper for checking replays: jump to a moment (seconds).
 if (import.meta.env.DEV) {
   window.__seek = (t) => rp && (rp.t = t);
+  window.__fakeFinish = (ms) => {
+    sim.finishTime = ms / 1000;
+    sim.lapTimes = [ms / 1000];
+    onFinish();
+  };
   window.__setCar = (l, d) => renderer.setCar(cleanLoadout(l), d || null);
 }
 
