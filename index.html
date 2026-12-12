@@ -79,8 +79,9 @@
 
       <section id="garage" class="panel hidden">
         <div class="g-head">
-          <h2>GARAGE</h2>
+          <h2 id="g-title">GARAGE</h2>
           <div id="g-coins" class="g-coins">◎ 0</div>
+          <button id="g-switch" class="chip-inline" type="button">DRIFT BOXES</button>
           <button id="g-close" class="chip-inline" type="button">CLOSE</button>
         </div>
         <div class="g-body" id="g-body">
@@ -155,11 +156,16 @@
               <svg viewBox="0 0 48 32" aria-hidden="true"><path d="M5 22v-5l5-1 6-8h16l7 8 5 1v5h-4a5 5 0 0 0-10 0H19a5 5 0 0 0-10 0z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="14" cy="23" r="3" fill="currentColor"/><circle cx="38" cy="23" r="3" fill="currentColor"/></svg>
               <b>GARAGE</b><small>customise your car</small>
             </button>
+            <button id="home-boxes" class="hm-tile hm-tile-box" type="button">
+              <svg viewBox="0 0 48 32" aria-hidden="true"><path d="M7 13h34v16H7zM5 8h38v5H5zM24 8v21" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M24 8c-3-6-10-6-9-2s6 2 9 2c3 0 8 2 9-2s-6-4-9 2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>
+              <b>DRIFT BOXES</b><small>win new parts</small>
+            </button>
             <button id="home-archive" class="hm-tile" type="button">
               <svg viewBox="0 0 48 32" aria-hidden="true"><path d="M8 4v26M8 6h26l-5 7 5 7H8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
               <b>PAST TRACKS</b><small>last 14 days</small>
             </button>
           </div>
+          <button id="home-daily" class="hm-daily" type="button"><span class="hd-ico">🎁</span><span class="hd-main"><b>DAILY REWARD</b><small id="hd-sub">Day 1 of 7</small></span><i id="hd-dot" class="hd-dot hidden"></i></button>
         </div>
 
         <div id="account" class="account hm-account hidden">
@@ -169,6 +175,14 @@
             <button id="account-btn" class="chip-inline" type="button">SIGN IN</button>
           </div>
         </div>
+      </section>
+
+      <section id="daily" class="panel hidden">
+        <div class="g-head"><h2>DAILY REWARD</h2><button id="daily-close" class="chip-inline" type="button">CLOSE</button></div>
+        <p class="muted tiny">Come back every day. Day 1 is a free Dust Box, days 2 to 6 give Drift Coins and day 7 is a free Heat Box. Miss a day and you start again at day 1. A new day starts at midnight UTC, when the stage changes.</p>
+        <div id="daily-days" class="dl-days"></div>
+        <div id="daily-msg" class="tiny dl-msg"></div>
+        <div class="dl-foot"><button id="daily-test" class="chip-inline hidden" type="button">TEST PAGE: SKIP TO NEXT DAY</button><button id="daily-claim" class="btn primary" type="button">CLAIM</button></div>
       </section>
 
       <section id="archive" class="panel hidden">

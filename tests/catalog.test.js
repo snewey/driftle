@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { KINDS, CATALOG, DEFAULT_LOADOUT, allItems, itemById, cleanLoadout, shopSeedSQL, isFree, BOXES, BOX_ORDER, RARITIES, BOX_COST, DUP_REFUND, boxItems, rollBox } from '../src/catalog.js';
+import { KINDS, CATALOG, DEFAULT_LOADOUT, allItems, itemById, cleanLoadout, shopSeedSQL, isFree, BOXES, BOX_ORDER, RARITIES, BOX_COST, DUP_REFUND, boxItems, rollBox, DAILY_REWARDS, DAILY_CYCLE, DAILY_COINS, dailyState } from '../src/catalog.js';
 
 test('item ids are unique and costs are whole numbers >= 0', () => {
   const ids = allItems().map((i) => i.id);
@@ -100,4 +100,25 @@ test('rollBox gives 2 box items of allowed rarities and refunds duplicates', () 
   const all = new Set(boxItems().map((i) => i.id));
   const dup = rollBox('dust', all, rng);
   for (const it of dup) assert.ok(it.duplicate && it.refund > 0);
+});
+
+test('daily reward: day 1 Dust Box, days 2-6 coins, day 7 Heat Box, and the database matches', () => {
+  assert.equal(DAILY_REWARDS.length, DAILY_CYCLE);
+  assert.equal(DAILY_REWARDS[0].box, 'dust');
+  assert.equal(DAILY_REWARDS[6].box, 'heat');
+  for (const r of DAILY_REWARDS.slice(1, 6)) assert.equal(r.coins, DAILY_COINS);
+  const sql = readFileSync(new URL('../supabase/migrations/0012_drift_boxes.sql', import.meta.url), 'utf8');
+  assert.ok(sql.includes(`when 1 then 'dust' when ${DAILY_CYCLE} then 'heat'`));
+  assert.ok(sql.includes(`set coins = coins + ${DAILY_COINS} where user_id = uid`));
+  assert.ok(sql.includes('create or replace function public.claim_daily()'));
+  // leaderboard rows carry smoke and flag so rivals' cars show them
+  assert.ok(/get_leaderboard[\s\S]*l\.smoke, l\.flag/.test(sql));
+});
+
+test('dailyState: claim once a day, a missed day starts over, day 7 wraps to day 1', () => {
+  assert.deepEqual(dailyState(null, '2026-12-12'), { next: 1, canClaim: true });
+  assert.deepEqual(dailyState({ lastDay: '2026-12-12', streak: 1 }, '2026-12-12'), { next: 2, canClaim: false });
+  assert.deepEqual(dailyState({ lastDay: '2026-12-11', streak: 3 }, '2026-12-12'), { next: 4, canClaim: true });
+  assert.deepEqual(dailyState({ lastDay: '2026-12-11', streak: 7 }, '2026-12-12'), { next: 1, canClaim: true });
+  assert.deepEqual(dailyState({ lastDay: '2026-12-09', streak: 5 }, '2026-12-12'), { next: 1, canClaim: true });
 });

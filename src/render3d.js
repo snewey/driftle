@@ -805,8 +805,8 @@ export class Renderer {
   /** Swap the see-through ghost car's body to match the driver whose ghost it is. */
   setGhostCar(loadout) {
     const same = this.ghostLoadout && ['car', 'spoiler', 'exhaust'].every((k) => this.ghostLoadout[k] === loadout[k]);
+    this.ghostLoadout = loadout; // always keep their latest look (their tyre smoke colour comes from it)
     if (same) return;
-    this.ghostLoadout = loadout;
     const old = this.ghost;
     const vis = old.root.visible;
     this.ghost = this.makeCarObject(loadout, true, null);
@@ -883,8 +883,9 @@ export class Renderer {
   }
 
   /** The colour of the player's tyre smoke (plain dust unless they own a coloured one). */
-  smokeTint(out) {
-    const sm = itemById(this.loadout && this.loadout.smoke);
+  smokeTint(out, loadout) {
+    const lo = loadout || this.loadout;
+    const sm = itemById(lo && lo.smoke);
     if (sm && sm.kind === 'smoke') {
       if (sm.id === 'smoke_dust') return out.set(DUST);
       if (sm.rainbow) return out.setHSL((performance.now() / 1800) % 1, 0.9, 0.6);
@@ -894,7 +895,7 @@ export class Renderer {
     return out.set(DUST);
   }
 
-  spawnSmoke(x, z, vx, vz, power = 1) {
+  spawnSmoke(x, z, vx, vz, power = 1, loadout = null) {
     const p = this.smoke[this.smokeNext];
     this.smokeNext = (this.smokeNext + 1) % SMOKE_MAX;
     p.life = p.max = 0.8 + Math.random() * 0.7;
@@ -904,7 +905,7 @@ export class Renderer {
     p.vy = 12 + Math.random() * 18;
     // coloured at the tyre, fading to plain dust as it drifts away
     p.tint = p.tint || new THREE.Color();
-    this.smokeTint(p.tint);
+    this.smokeTint(p.tint, loadout);
     p.rich = 0.8 + 0.2 * Math.min(1, power);
     p.s.position.set(x, 12 + this.hy(x, z), z);
     p.s.visible = true;
@@ -1015,6 +1016,27 @@ export class Renderer {
     this.spin -= (fwdSpeed * dt) / 7;
   }
 
+  /** The rival's tyre smoke, in their colour, whenever their ghost is sliding sideways (worked out from how the ghost moves). */
+  ghostSmoke(gp, now) {
+    const last = this.lastGhostPose;
+    this.lastGhostPose = { x: gp.x, y: gp.y, t: now };
+    if (!last) return;
+    const dt = now - last.t;
+    if (dt <= 0 || dt > 0.2) return;
+    const vx = (gp.x - last.x) / dt;
+    const vy = (gp.y - last.y) / dt;
+    const speed = Math.hypot(vx, vy);
+    if (speed < 150 || speed > 2500) return; // standing still, or the ghost restarted
+    let beta = Math.atan2(vy, vx) - gp.a;
+    beta = Math.atan2(Math.sin(beta), Math.cos(beta));
+    if (Math.abs(beta) < 0.2) return;
+    const cos = Math.cos(gp.a);
+    const sin = Math.sin(gp.a);
+    for (let s = -1; s <= 1; s += 2) {
+      if (Math.random() < 0.5) this.spawnSmoke(gp.x - cos * 24 - sin * 11 * s, gp.y - sin * 24 + cos * 11 * s, vx, vy, 0.7, this.ghostLoadout);
+    }
+  }
+
   /** Camera jolt, 0 to 1, for crashes. */
   kick(amount) {
     this.shakeT = Math.max(this.shakeT, amount);
@@ -1074,8 +1096,10 @@ export class Renderer {
     if (ghostPose) {
       this.ghost.root.visible = true;
       this.poseCar(this.ghost, ghostPose.x, ghostPose.y, ghostPose.a, 0, 0, this.spin);
+      this.ghostSmoke(ghostPose, now);
     } else {
       this.ghost.root.visible = false;
+      this.lastGhostPose = null;
     }
     this.gl.render(this.scene, this.camera);
   }

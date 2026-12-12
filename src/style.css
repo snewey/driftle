@@ -503,3 +503,35 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 #boxpop .bp-nx { background:#111; color:#fff; }
 #home .hm-account .coin-badge { color:#15110e; font-weight:900; }
 #home .hm-account .coin-badge b { color:#a85f00; }
+
+/* ---- Drift Boxes tile, daily reward strip and panel ---- */
+.hm-tile-box b { color:#ffb02e; }
+.hm-daily { margin-top:12px; display:flex; align-items:center; gap:10px; width:100%; padding:9px 14px; border:0; cursor:pointer; text-align:left; background:#f1ebe1; color:#15110e; font-family:var(--hm-display); clip-path:polygon(0 6%,2% 0,100% 5%,98.6% 100%,1% 94%); filter:drop-shadow(0 6px 10px rgba(0,0,0,.3)); transition:transform .12s; }
+.hm-daily:hover { transform:translateY(-2px); }
+.hm-daily .hd-ico { font-size:22px; }
+.hm-daily .hd-main { display:flex; flex-direction:column; flex:1; min-width:0; }
+.hm-daily b { font-weight:900; letter-spacing:.05em; font-size:15px; }
+.hm-daily small { font-size:11px; letter-spacing:.06em; font-weight:700; text-transform:uppercase; color:#5b534a; }
+.hd-dot { width:12px; height:12px; border-radius:50%; background:#e5352b; box-shadow:0 0 0 0 rgba(229,53,43,.6); animation:hdpulse 1.4s infinite; }
+@keyframes hdpulse { 70% { box-shadow:0 0 0 9px rgba(229,53,43,0); } 100% { box-shadow:0 0 0 0 rgba(229,53,43,0); } }
+
+#daily.panel { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:min(780px,96vw); max-height:94vh; overflow:auto; z-index:40; padding:18px 20px; display:flex; flex-direction:column; gap:12px; background:#f1ebe1; color:#15110e; border:0; border-radius:0; backdrop-filter:none; box-shadow:0 16px 40px rgba(0,0,0,.5); font-family:'Arial Narrow','Roboto Condensed','Helvetica Neue',Arial,sans-serif; }
+#daily .g-head h2 { font-weight:900; font-size:32px; text-transform:uppercase; letter-spacing:.05em; margin:0; flex:1; }
+#daily .muted, #daily .tiny { color:#5b534a; }
+#daily .chip-inline { color:#15110e; border:2px solid #15110e; border-radius:0; font-weight:800; background:none; }
+#daily .chip-inline:hover { background:#15110e; color:#fff; }
+.dl-days { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; }
+.dl-day { position:relative; display:flex; flex-direction:column; align-items:center; gap:4px; padding:10px 4px 12px; border:2px solid #15110e; background:rgba(255,255,255,.55); text-align:center; }
+.dl-day .dl-n { font-size:10px; font-weight:800; letter-spacing:.1em; color:#5b534a; }
+.dl-day .dl-r { font-size:24px; line-height:1; }
+.dl-day b { font-size:12px; font-weight:900; text-transform:uppercase; }
+.dl-day.big { border-color:#e5352b; }
+.dl-day.today { background:#fff; box-shadow:0 0 0 3px #e5352b; }
+.dl-day.done { background:rgba(0,0,0,.08); opacity:.65; }
+.dl-tick { position:absolute; top:3px; right:5px; font-style:normal; font-weight:900; color:#1f8a3a; }
+.dl-msg { min-height:18px; font-weight:800; color:#1f8a3a; }
+.dl-foot { display:flex; justify-content:flex-end; gap:10px; align-items:center; }
+#daily-claim { background:#e5352b; border:0; border-radius:0; color:#fff; font:900 18px/1 'Arial Narrow','Roboto Condensed',Arial,sans-serif; letter-spacing:.04em; text-transform:uppercase; padding:13px 26px; width:auto; filter:drop-shadow(0 4px 0 rgba(0,0,0,.28)); cursor:pointer; }
+#daily-claim:disabled { background:#8c857b; filter:none; cursor:default; }
+@media (max-width:640px) { .dl-days { grid-template-columns:repeat(4,1fr); } #garage .g-head h2 { font-size:24px; } }
+.dl-day b { color:#15110e; }

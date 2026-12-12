@@ -16,7 +16,7 @@ import { initGarage, mockGarageApi } from './garage.js';
 import { loadDecal } from './car.js';
 
 inject(); // Vercel Web Analytics: anonymous visitor and page-view counts, no cookies
-import { DEFAULT_LOADOUT, cleanLoadout, itemById } from './catalog.js';
+import { DEFAULT_LOADOUT, cleanLoadout, itemById, BOXES, DAILY_REWARDS } from './catalog.js';
 import { carThumb } from './thumbs.js';
 import { boostTimeline } from './replay.js';
 
@@ -84,6 +84,99 @@ let carOwner = 'me'; // whose car is on the renderer right now: 'me' or a user i
 let boostCount = 0;
 let garageUI = null;
 const carCache = new Map(); // userId -> { loadout, decals } (other drivers' cars)
+
+// ---- opening the garage / Drift Boxes screens, and the daily reward -------------------------
+let mockApi = null; // the demo database (test page only)
+function needAccountPrompt(text) {
+  setAuthMode(account ? 'up' : 'in');
+  authMsg(text, true);
+  $('auth').classList.remove('hidden');
+  $('auth-email').focus();
+}
+function openGarageScreen(mode) {
+  if (!onlineAvailable) return garageUI.open('demo-user', mode);
+  if (!account || account.guest) return needAccountPrompt(mode === 'boxes' ? 'Create a free account to open Drift Boxes.' : 'Create a free account to customise your car.');
+  garageUI.open(account.user.id, mode);
+}
+
+const dailyApi = () => (onlineAvailable ? (account && !account.guest ? online : null) : mockApi);
+let dailyInfo = null;
+let dailyBusy = false;
+const rewardLabel = (r) => (r.box ? `${BOXES[r.box].name.replace(' BOX', '')} Box` : `◎ ${r.coins}`);
+async function refreshDaily() {
+  const api = dailyApi();
+  const sub = $('hd-sub');
+  dailyInfo = null;
+  if (!api) {
+    sub.textContent = 'Sign in to start a streak';
+    $('hd-dot').classList.add('hidden');
+    return;
+  }
+  try {
+    dailyInfo = await api.getDaily();
+  } catch (err) {
+    console.error('Could not load the daily reward', err);
+    sub.textContent = 'Day 1 of 7';
+    return;
+  }
+  const d = dailyInfo;
+  sub.textContent = d.canClaim ? `Day ${d.next} is ready. Claim it!` : `Claimed. Day ${d.next} tomorrow`;
+  $('hd-dot').classList.toggle('hidden', !d.canClaim);
+}
+function renderDaily() {
+  const d = dailyInfo;
+  const wrap = $('daily-days');
+  wrap.innerHTML = '';
+  const done = d ? (d.canClaim ? d.next - 1 : d.streak) : 0;
+  for (const r of DAILY_REWARDS) {
+    const cell = document.createElement('div');
+    const today = !!d && d.canClaim && r.day === d.next;
+    cell.className = 'dl-day' + (r.day <= done ? ' done' : '') + (today ? ' today' : '') + (r.box ? ' big' : '');
+    cell.innerHTML = `<span class="dl-n">DAY ${r.day}</span><span class="dl-r">${r.box ? '🎁' : '◎'}</span><b>${rewardLabel(r)}</b>${r.day <= done ? '<i class="dl-tick">✓</i>' : ''}`;
+    wrap.appendChild(cell);
+  }
+  const btn = $('daily-claim');
+  btn.disabled = !d || !d.canClaim || dailyBusy;
+  btn.textContent = !d ? 'SIGN IN TO CLAIM' : d.canClaim ? `CLAIM DAY ${d.next}` : 'COME BACK TOMORROW';
+  $('daily-test').classList.toggle('hidden', !(mockApi && mockApi.isTest));
+}
+async function openDaily() {
+  if (!dailyApi()) return needAccountPrompt('Create a free account to collect your daily reward.');
+  await refreshDaily();
+  renderDaily();
+  $('daily-msg').textContent = '';
+  show('daily', true);
+}
+async function claimDailyReward() {
+  const api = dailyApi();
+  if (!api || dailyBusy || !dailyInfo || !dailyInfo.canClaim) return;
+  dailyBusy = true;
+  renderDaily();
+  try {
+    const r = await api.claimDaily();
+    setCoinBadge(r.coins);
+    if (r.box && r.items && r.items.length) {
+      show('daily', false);
+      garageUI.open(onlineAvailable ? account.user.id : 'demo-user', 'boxes', { box: r.box, result: { coins: r.coins, items: r.items } });
+    } else {
+      $('daily-msg').textContent = `Day ${r.day}: you got ◎ ${r.gained} Drift Coins!`;
+    }
+  } catch (err) {
+    $('daily-msg').textContent = err.message || 'Could not claim that.';
+  } finally {
+    dailyBusy = false;
+    await refreshDaily();
+    renderDaily();
+  }
+}
+$('home-daily').addEventListener('click', openDaily);
+$('daily-close').addEventListener('click', () => show('daily', false));
+$('daily-claim').addEventListener('click', claimDailyReward);
+$('daily-test').addEventListener('click', async () => {
+  if (mockApi && mockApi.advanceDay) mockApi.advanceDay();
+  await refreshDaily();
+  renderDaily();
+});
 
 async function fetchCar(userId) {
   if (!userId || !onlineAvailable) return { loadout: { ...DEFAULT_LOADOUT }, decals: null };
@@ -195,6 +288,7 @@ function refreshStreak() {
 
 function showHome() {
   show('menu', false);
+  show('daily', false);
   show('archive', false);
   show('home', true);
 }
@@ -1033,6 +1127,7 @@ function setAccount(user, name) {
   renderer.setCar(myLoadout, null);
   setCoinBadge(null);
   if (account && !account.guest) loadMyGarage(user.id);
+  refreshDaily();
   refreshMenuData();
 }
 
@@ -1131,15 +1226,8 @@ if (onlineAvailable) {
       renderer.setCar(myLoadout, myDecals);
     },
   });
-  $('home-garage').addEventListener('click', () => {
-    if (!account || account.guest) {
-      setAuthMode(account ? 'up' : 'in');
-      authMsg('Create a free account to customise your car.', true);
-      $('auth').classList.remove('hidden');
-      return $('auth-email').focus();
-    }
-    garageUI.open(account.user.id);
-  });
+  $('home-garage').addEventListener('click', () => openGarageScreen('garage'));
+  $('home-boxes').addEventListener('click', () => openGarageScreen('boxes'));
   $('auth-switch').addEventListener('click', () => setAuthMode(authMode === 'in' ? 'up' : 'in'));
   $('auth-close').addEventListener('click', () => $('auth').classList.add('hidden'));
   $('auth-go').addEventListener('click', doAuth);
@@ -1183,7 +1271,10 @@ if (!onlineAvailable) {
   });
   $('account').classList.remove('hidden');
   mock.getWallet().then(setCoinBadge);
-  $('home-garage').addEventListener('click', () => garageUI.open('demo-user'));
+  mockApi = mock;
+  $('home-garage').addEventListener('click', () => openGarageScreen('garage'));
+  $('home-boxes').addEventListener('click', () => openGarageScreen('boxes'));
+  refreshDaily();
   mock.getLoadout().then(async (row) => {
     if (!row) return;
     myLoadout = cleanLoadout(row);

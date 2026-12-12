@@ -167,7 +167,7 @@ export class OnlineBackend {
       timeMs: r.time_ms,
       rank: Number(r.rank),
       hasGhost: true,
-      loadout: r.car ? { car: r.car, paint: r.paint, flame: r.flame, exhaust: r.exhaust, spoiler: r.spoiler, wheels: r.wheels, glow: r.glow } : null,
+      loadout: r.car ? { car: r.car, paint: r.paint, flame: r.flame, exhaust: r.exhaust, spoiler: r.spoiler, wheels: r.wheels, glow: r.glow, smoke: r.smoke, flag: r.flag } : null,
       isYou: !!this.user && r.user_id === this.user.id,
     }));
     if (this.user) {
@@ -250,6 +250,20 @@ export async function buyItem(itemId) {
 /** Opens a Drift Box on the server. Returns { coins, items: [{ id, rarity, duplicate, refund }] }. */
 export async function openBox(tier) {
   const { data, error } = await supabase.rpc('open_box', { p_tier: tier });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** Daily reward state: { today, lastDay, streak, next, canClaim }. */
+export async function getDaily() {
+  const { data, error } = await supabase.rpc('get_daily');
+  if (error) throw new Error(error.message);
+  return { today: data.today, lastDay: data.last_day, streak: data.streak, next: data.next, canClaim: data.can_claim };
+}
+
+/** Claims today's reward. Returns { day, box, gained, coins, items }: box is 'dust' or 'heat' on box days (items are what came out), gained is the coins on coin days. */
+export async function claimDaily() {
+  const { data, error } = await supabase.rpc('claim_daily');
   if (error) throw new Error(error.message);
   return data;
 }

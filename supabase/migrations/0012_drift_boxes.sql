@@ -333,18 +333,16 @@ end $$;
 revoke all on function public.buy_item(text) from public, anon;
 grant execute on function public.buy_item(text) to authenticated;
 
--- Opens one Drift Box: takes the coins, rolls 2 items on the server, prefers items you do not own, and pays coins back for duplicates.
-create or replace function public.open_box(p_tier text)
+-- Rolls the items of one Drift Box for a player and returns them as JSON. No charge: open_box and claim_daily take payment or give it free.
+-- It prefers items the player does not own yet and pays coins back for duplicates. Only other database functions can call it.
+create or replace function public._roll_box(uid uuid, p_tier text)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  uid uuid := auth.uid();
-  price integer;
   odds numeric[];
-  have integer;
   n integer;
   r numeric;
   acc numeric;
@@ -359,23 +357,12 @@ declare
   rarities text[] := array['common','rare','epic','legendary'];
   refunds integer[] := array[60, 180, 600, 2500];
 begin
-  if uid is null then raise exception 'not signed in'; end if;
-  if not exists (select 1 from public.profiles where id = uid) then raise exception 'no profile'; end if;
-  price := case p_tier
-    when 'dust' then 500
-    when 'heat' then 2500
-    when 'inferno' then 10000
-    else null end;
   odds := case p_tier
     when 'dust' then array[70, 25, 4.5, 0.5]::numeric[]
     when 'heat' then array[0, 70, 27, 3]::numeric[]
     when 'inferno' then array[0, 0, 85, 15]::numeric[]
     else null end;
-  if price is null then raise exception 'unknown box'; end if;
-  insert into public.wallets (user_id) values (uid) on conflict do nothing;
-  select coins into have from public.wallets where user_id = uid for update;
-  if have < price then raise exception 'not enough Drift Coins'; end if;
-  update public.wallets set coins = coins - price where user_id = uid;
+  if odds is null then raise exception 'unknown box'; end if;
   for n in 1..2 loop
     r := random() * 100;
     acc := 0;
@@ -406,11 +393,140 @@ begin
     got := got || pick;
     res := res || jsonb_build_object('id', pick, 'rarity', rar, 'duplicate', dup, 'refund', refund);
   end loop;
-  if total_refund > 0 then update public.wallets set coins = coins + total_refund where user_id = uid; end if;
-  return jsonb_build_object('coins', have - price + total_refund, 'items', res);
+  if total_refund > 0 then
+    insert into public.wallets (user_id) values (uid) on conflict do nothing;
+    update public.wallets set coins = coins + total_refund where user_id = uid;
+  end if;
+  return jsonb_build_object('items', res, 'refund', total_refund);
+end $$;
+revoke all on function public._roll_box(uuid, text) from public, anon, authenticated;
+
+-- Opens one Drift Box: takes the coins, then rolls it.
+create or replace function public.open_box(p_tier text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  price integer;
+  have integer;
+  rolled jsonb;
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  if not exists (select 1 from public.profiles where id = uid) then raise exception 'no profile'; end if;
+  price := case p_tier
+    when 'dust' then 500
+    when 'heat' then 2500
+    when 'inferno' then 10000
+    else null end;
+  if price is null then raise exception 'unknown box'; end if;
+  insert into public.wallets (user_id) values (uid) on conflict do nothing;
+  select coins into have from public.wallets where user_id = uid for update;
+  if have < price then raise exception 'not enough Drift Coins'; end if;
+  update public.wallets set coins = coins - price where user_id = uid;
+  rolled := public._roll_box(uid, p_tier);
+  return jsonb_build_object('coins', have - price + (rolled->>'refund')::integer, 'items', rolled->'items');
 end $$;
 revoke all on function public.open_box(text) from public, anon;
 grant execute on function public.open_box(text) to authenticated;
+
+-- Daily reward streak: one claim per UTC day. Day 1 a free Dust Box, days 2-6 100 coins, day 7 a free Heat Box, then round again.
+-- Miss a day and the streak starts over at day 1.
+create table if not exists public.daily_login (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  last_day date not null,
+  streak integer not null check (streak between 1 and 7)
+);
+alter table public.daily_login enable row level security;
+drop policy if exists "see own daily login" on public.daily_login;
+create policy "see own daily login" on public.daily_login for select to authenticated using (user_id = (select auth.uid()));
+
+create or replace function public.get_daily()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  today date := (now() at time zone 'utc')::date;
+  dl public.daily_login;
+  nxt integer := 1;
+  can boolean := true;
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  select * into dl from public.daily_login where user_id = uid;
+  if found then
+    if dl.last_day = today then
+      nxt := (dl.streak % 7) + 1;
+      can := false;
+    elsif dl.last_day = today - 1 then
+      nxt := (dl.streak % 7) + 1;
+    end if;
+  end if;
+  return jsonb_build_object('today', today, 'last_day', dl.last_day, 'streak', coalesce(dl.streak, 0), 'next', nxt, 'can_claim', can);
+end $$;
+revoke all on function public.get_daily() from public, anon;
+grant execute on function public.get_daily() to authenticated;
+
+create or replace function public.claim_daily()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+  today date := (now() at time zone 'utc')::date;
+  dl public.daily_login;
+  d integer := 1;
+  tier text;
+  rolled jsonb;
+  have integer;
+begin
+  if uid is null then raise exception 'not signed in'; end if;
+  if not exists (select 1 from public.profiles where id = uid) then raise exception 'no profile'; end if;
+  insert into public.wallets (user_id) values (uid) on conflict do nothing;
+  select coins into have from public.wallets where user_id = uid for update;
+  select * into dl from public.daily_login where user_id = uid for update;
+  if found then
+    if dl.last_day = today then raise exception 'already claimed today'; end if;
+    if dl.last_day = today - 1 then d := (dl.streak % 7) + 1; end if;
+  end if;
+  insert into public.daily_login (user_id, last_day, streak) values (uid, today, d)
+  on conflict (user_id) do update set last_day = excluded.last_day, streak = excluded.streak;
+  tier := case d when 1 then 'dust' when 7 then 'heat' else null end;
+  if tier is not null then
+    rolled := public._roll_box(uid, tier);
+    return jsonb_build_object('day', d, 'box', tier, 'coins', have + (rolled->>'refund')::integer, 'items', rolled->'items');
+  end if;
+  update public.wallets set coins = coins + 100 where user_id = uid;
+  return jsonb_build_object('day', d, 'box', null, 'gained', 100, 'coins', have + 100, 'items', '[]'::jsonb);
+end $$;
+revoke all on function public.claim_daily() from public, anon;
+grant execute on function public.claim_daily() to authenticated;
+
+-- The leaderboard now also returns each driver's tyre smoke and flag, so rivals' cars show them.
+drop function if exists public.get_leaderboard(date, integer);
+create function public.get_leaderboard(p_day date, p_limit integer default 50)
+returns table (rank bigint, user_id uuid, name text, time_ms integer,
+               car text, paint text, flame text, exhaust text, spoiler text, wheels text, glow text, smoke text, flag text)
+language sql
+stable
+set search_path = ''
+as $$
+  select rank() over (order by b.time_ms), b.user_id, p.name, b.time_ms,
+         l.car, l.paint, l.flame, l.exhaust, l.spoiler, l.wheels, l.glow, l.smoke, l.flag
+  from public.daily_bests b
+  join public.profiles p on p.id = b.user_id
+  left join public.loadouts l on l.user_id = b.user_id
+  where b.day = p_day
+  order by b.time_ms
+  limit least(coalesce(p_limit, 50), 100);
+$$;
+grant execute on function public.get_leaderboard(date, integer) to anon, authenticated;
 
 -- Saving a car now includes smoke and flag. The old 9-argument set_loadout stays so nothing breaks while the new game rolls out.
 create or replace function public.set_loadout_v2(p_paint text, p_flame text, p_exhaust text, p_spoiler text, p_wheels text, p_glow text, p_smoke text, p_flag text, p_side text, p_top text)

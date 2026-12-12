@@ -1,4 +1,4 @@
-import { CATALOG, KINDS, GARAGE_KINDS, KIND_LABEL, DEFAULT_LOADOUT, GLOW_COLORS, TOP3_HINT, isFree, itemById, cleanLoadout, BOXES, BOX_ORDER, BOX_ITEMS, RARITY_COLOR, RARITY_LABEL, DUP_REFUND, rollBox } from './catalog.js';
+import { DAILY_REWARDS, dailyState, CATALOG, KINDS, GARAGE_KINDS, KIND_LABEL, DEFAULT_LOADOUT, GLOW_COLORS, TOP3_HINT, isFree, itemById, cleanLoadout, BOXES, BOX_ORDER, BOX_ITEMS, RARITY_COLOR, RARITY_LABEL, DUP_REFUND, rollBox } from './catalog.js';
 import { GaragePreview } from './garage-preview.js';
 import { blankDecals, flagSvg } from './car.js';
 
@@ -34,7 +34,8 @@ export function initGarage({ api, onSaved }) {
   let saved = { ...DEFAULT_LOADOUT };
   let draft = { ...DEFAULT_LOADOUT };
   let decals = blankDecals();
-  let tab = 'boxes';
+  let tab = 'paint';
+  let mode = 'garage'; // 'garage' (fit parts) or 'boxes' (open Drift Boxes)
   let dirty = false;
   let busy = false;
 
@@ -61,14 +62,16 @@ export function initGarage({ api, onSaved }) {
   }
 
   function renderTabs() {
-    const tabs = ['boxes', ...GARAGE_KINDS];
+    const tabs = mode === 'boxes' ? [] : GARAGE_KINDS;
+    $('g-tabs').classList.toggle('hidden', mode === 'boxes');
+    $('g-title').textContent = mode === 'boxes' ? 'DRIFT BOXES' : 'GARAGE';
+    $('g-switch').textContent = mode === 'boxes' ? 'GARAGE' : 'DRIFT BOXES';
     $('g-tabs').innerHTML = '';
     for (const t of tabs) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'g-tab' + (t === tab ? ' on' : '');
-      b.textContent = t === 'boxes' ? '🎁 DRIFT BOXES' : KIND_LABEL[t];
-      if (t === 'boxes') b.classList.add('boxtab');
+      b.textContent = KIND_LABEL[t];
       b.addEventListener('click', () => {
         tab = t;
         renderTabs();
@@ -79,10 +82,10 @@ export function initGarage({ api, onSaved }) {
   }
 
   function renderBody() {
-    $('g-items').classList.toggle('boxgrid', tab === 'boxes');
+    $('g-items').classList.toggle('boxgrid', mode === 'boxes');
     const grid = $('g-items');
     grid.innerHTML = '';
-    if (tab === 'boxes') return renderBoxes(grid);
+    if (mode === 'boxes') return renderBoxes(grid);
     for (const it of CATALOG[tab]) {
       const have = isOwned(it.id);
       const on = draft[tab] === it.id;
@@ -175,6 +178,13 @@ export function initGarage({ api, onSaved }) {
       busy = false;
       return msg(e.message || 'Could not open that box.', true);
     }
+    playOpening(tierId, r);
+  }
+
+  /** The opening show for a box that has already been rolled by the server (bought in the boxes screen, or won as a daily reward). */
+  function playOpening(tierId, r) {
+    const t = BOXES[tierId];
+    busy = true;
     for (const it of r.items) owned.add(it.id);
     setCoins(r.coins);
     api.onCoins && api.onCoins(r.coins);
@@ -244,8 +254,11 @@ export function initGarage({ api, onSaved }) {
 
   // ---- open / save / close ---------------------------------------------------------------
 
-  async function open(uid) {
+  /** mode: 'garage' (fit parts) or 'boxes' (open Drift Boxes). reveal = { box, result } plays a box the server has already rolled (the daily reward). */
+  async function open(uid, startMode = 'garage', reveal = null) {
     userId = uid;
+    mode = startMode;
+    tab = 'paint';
     $('garage').classList.remove('hidden');
     if (!preview) {
       preview = new GaragePreview($('g-canvas'));
@@ -256,6 +269,13 @@ export function initGarage({ api, onSaved }) {
         preview.setSmoke(on);
         e.currentTarget.blur();
       });
+      $('g-switch').addEventListener('click', () => {
+        if (busy || opening) return;
+        mode = mode === 'boxes' ? 'garage' : 'boxes';
+        renderTabs();
+        renderBody();
+        msg(mode === 'boxes' ? 'Open a box to win new parts.' : 'Pick a part to try it on. Open Drift Boxes to unlock more.');
+      });
       $('g-close').addEventListener('click', close);
       $('g-save').addEventListener('click', save);
       $('garage').addEventListener('keydown', (e) => {
@@ -263,7 +283,7 @@ export function initGarage({ api, onSaved }) {
         if (e.code === 'Escape') close();
       });
     }
-    msg('Loading your garage...');
+    msg(mode === 'boxes' ? 'Loading your boxes...' : 'Loading your garage...');
     preview.start();
     try {
       const fresh = api.claimTop3 ? await api.claimTop3().catch(() => []) : [];
@@ -279,7 +299,8 @@ export function initGarage({ api, onSaved }) {
       renderTabs();
       renderBody();
       if (fresh.length) msg(`🏆 You finished in the official top 3! Unlocked: ${fresh.map((id) => itemById(id).name).join(' and ')}.`);
-      else msg('Pick a part to try it on. Open Drift Boxes to unlock more.');
+      else msg(mode === 'boxes' ? 'Open a box to win new parts.' : 'Pick a part to try it on. Open Drift Boxes to unlock more.');
+      if (reveal && reveal.result && reveal.result.items && reveal.result.items.length) playOpening(reveal.box, reveal.result);
     } catch (e) {
       msg('Could not load your garage: ' + (e.message || e), true);
     }
@@ -333,6 +354,7 @@ export function mockGarageApi() {
     const v = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (v && typeof v.coins === 'number') st = v;
   } catch { /* ignore */ }
+  const fakeToday = () => new Date(Date.now() + (st.dayShift || 0) * 86400000).toISOString().slice(0, 10);
   const persist = () => {
     try {
       localStorage.setItem(KEY, JSON.stringify(st));
@@ -368,6 +390,37 @@ export function mockGarageApi() {
     saveLoadout: async (l, side, top) => {
       st.row = { ...l, decal_side: side, decal_top: top };
       persist();
+    },
+    // daily reward on the test page: the "day" can be skipped forward so all seven days can be tried
+    advanceDay: () => {
+      st.dayShift = (st.dayShift || 0) + 1;
+      persist();
+    },
+    getDaily: async () => {
+      const today = fakeToday();
+      const d = dailyState(st.daily, today);
+      return { today, lastDay: st.daily ? st.daily.lastDay : null, streak: st.daily ? st.daily.streak : 0, next: d.next, canClaim: d.canClaim };
+    },
+    claimDaily: async () => {
+      const today = fakeToday();
+      const d = dailyState(st.daily, today);
+      if (!d.canClaim) throw new Error('already claimed today');
+      const reward = DAILY_REWARDS[d.next - 1];
+      st.daily = { lastDay: today, streak: d.next };
+      let out;
+      if (reward.box) {
+        const items = rollBox(reward.box, st.unlocked);
+        for (const it of items) {
+          if (it.duplicate) st.coins += it.refund;
+          else if (!st.unlocked.includes(it.id)) st.unlocked.push(it.id);
+        }
+        out = { day: d.next, box: reward.box, coins: st.coins, items };
+      } else {
+        st.coins += reward.coins;
+        out = { day: d.next, box: null, gained: reward.coins, coins: st.coins, items: [] };
+      }
+      persist();
+      return out;
     },
   };
 }

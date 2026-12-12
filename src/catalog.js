@@ -337,3 +337,29 @@ export function rollBox(tierId, owned, rng = Math.random) {
   }
   return out;
 }
+
+// ---- Daily reward streak ---------------------------------------------------------------------
+// Sign in and claim once per day (UTC day, the same clock as the daily stage). Day 1 a free Dust Box, days 2-6 coins, day 7 a free Heat Box,
+// then it starts again. Miss a day and the streak starts over at day 1. The server decides everything (claim_daily in migration 0012).
+
+export const DAILY_COINS = 100;
+export const DAILY_CYCLE = 7;
+export const DAILY_REWARDS = [
+  { day: 1, box: 'dust' },
+  { day: 2, coins: DAILY_COINS },
+  { day: 3, coins: DAILY_COINS },
+  { day: 4, coins: DAILY_COINS },
+  { day: 5, coins: DAILY_COINS },
+  { day: 6, coins: DAILY_COINS },
+  { day: 7, box: 'heat' },
+];
+
+/** What day of the cycle you would claim next, and whether you can claim today. last = { lastDay: 'YYYY-MM-DD'|null, streak: number } */
+export function dailyState(last, today) {
+  const t = Date.parse(today + 'T00:00:00Z');
+  if (!last || !last.lastDay) return { next: 1, canClaim: true };
+  const gap = Math.round((t - Date.parse(last.lastDay + 'T00:00:00Z')) / 86400000);
+  if (gap <= 0) return { next: (last.streak % DAILY_CYCLE) + 1, canClaim: false };
+  if (gap === 1) return { next: (last.streak % DAILY_CYCLE) + 1, canClaim: true };
+  return { next: 1, canClaim: true };
+}
