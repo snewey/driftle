@@ -833,12 +833,14 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
     const lipGeo = new THREE.TorusGeometry(8.0, 0.6, 6, 24, Math.PI * 1.18);
     lipGeo.rotateZ(Math.PI / 2 - Math.PI * 0.59);
     for (const [x, sd] of [[17, 1], [17, -1], [-17, 1], [-17, -1]]) {
+      // wide fender block: fills the space between the narrower body and the wheel arch so the tyre never shows through the car
+      k.paint(17, 10.6, 4.4, x, 8.7, sd * (hw - 1.8));
       const arch = new THREE.Mesh(archGeo, darkMat);
-      arch.position.set(x, R_W, sd * (hw - 0.2));
+      arch.position.set(x, R_W, sd * (hw + 0.15));
       body.add(arch);
       if (!ghost) {
         const lip = new THREE.Mesh(lipGeo, paintMat);
-        lip.position.set(x, R_W, sd * (hw + 0.05));
+        lip.position.set(x, R_W, sd * (hw + 0.4));
         body.add(lip);
       }
     }

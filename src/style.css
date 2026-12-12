@@ -455,3 +455,51 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 .bp-btns button { flex:1; border:0; border-radius:8px; padding:13px 10px; font:900 14px/1 inherit; letter-spacing:.06em; cursor:pointer; }
 .bp-eq { background:#e5352b; color:#fff; } .bp-eq.done { background:#2c7a45; }
 .bp-nx { background:#f1ebe1; color:#15110e; }
+
+/* ---- home-page look for the garage and the account chip: cream paper, black ink, red accents ---- */
+.hm-tiles { grid-template-columns:repeat(auto-fit,minmax(152px,1fr)); }
+.hm-tile b { font-size:clamp(15px,1.45vw,18px); letter-spacing:.01em; white-space:nowrap; }
+#home .hm-account { background:#f1ebe1; color:#15110e; border-radius:0; font-weight:800; filter:drop-shadow(0 6px 10px rgba(0,0,0,.3)); }
+#home .hm-account .warn, #home .hm-account .muted, #home .hm-account .tiny { color:#15110e; opacity:.75; }
+#home .hm-account .chip-inline { color:#15110e; border:2px solid #15110e; border-radius:0; font-weight:800; }
+#home .hm-account .chip-inline:hover { background:#15110e; color:#fff; }
+#home .hm-account .chip-inline.primary-chip { background:#e5352b; border-color:#e5352b; color:#fff; }
+
+#garage.panel { --ink:#15110e; --paper:#f1ebe1; --red:#e5352b; --muted:#5b534a; --line:#15110e; background:var(--paper); color:var(--ink); border:0; border-radius:0; backdrop-filter:none; box-shadow:0 16px 40px rgba(0,0,0,.5); font-family:'Arial Narrow','Roboto Condensed','Helvetica Neue',Arial,sans-serif; }
+#garage .g-head h2 { font-weight:900; font-size:32px; text-transform:uppercase; letter-spacing:.05em; }
+#garage .g-coins { background:#111; color:#ffd23b; padding:7px 12px; font-weight:900; letter-spacing:.04em; }
+#garage .chip-inline { color:var(--ink); border:2px solid var(--ink); border-radius:0; font-weight:800; background:none; }
+#garage .chip-inline:hover { background:var(--ink); color:#fff; }
+#garage #g-canvas { border:2px solid var(--ink); border-radius:0; }
+#garage .g-tab { border:2px solid var(--ink); border-radius:0; color:var(--ink); font-weight:800; font-family:inherit; font-size:12px; }
+#garage .g-tab:hover { background:rgba(0,0,0,.08); }
+#garage .g-tab.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+#garage .g-tab.boxtab { border-color:var(--red); color:var(--red); }
+#garage .g-tab.boxtab.on { background:var(--red); color:#fff; }
+#garage .g-card { border:2px solid var(--ink); border-radius:0; background:rgba(255,255,255,.55); }
+#garage .g-card:hover { background:#fff; }
+#garage .g-card.on { border-color:var(--red); background:rgba(229,53,43,.1); }
+#garage .g-card .sw { border:2px solid var(--ink); }
+#garage .g-card .sw.flagsw { border:1px solid var(--ink); overflow:hidden; padding:0; }
+#garage .g-card .sw.flagsw svg { width:100%; height:100%; display:block; }
+#garage .g-card .st { color:var(--red); font-weight:800; }
+#garage .g-card .bl { color:var(--muted); }
+#garage .g-reward { border-color:#b36b00; color:#8a5200; }
+#garage #g-items.boxgrid { gap:12px; }
+#garage .g-box { border:3px solid var(--bc); border-radius:0; background:rgba(255,255,255,.6); }
+#garage .bx-name { font-weight:900; }
+#garage .bx-sub { color:var(--muted); }
+#garage .bx-open { background:#111; color:#fff; border-radius:0; font-family:inherit; }
+#garage .bx-open.poor { background:#8c857b; color:#e8e1d6; }
+#garage #g-msg { color:var(--muted); font-weight:700; }
+#garage #g-msg.bad { color:#c4161f; }
+#garage #g-save { background:var(--red); border:0; border-radius:0; color:#fff; font:900 18px/1 'Arial Narrow','Roboto Condensed',Arial,sans-serif; letter-spacing:.04em; text-transform:uppercase; padding:13px 26px; filter:drop-shadow(0 4px 0 rgba(0,0,0,.28)); }
+#garage .muted, #garage .tiny { color:var(--muted); }
+#boxpop { background:#f1ebe1; color:#15110e; border:4px solid var(--rc,#15110e); border-radius:0; box-shadow:0 14px 34px rgba(0,0,0,.5); }
+#boxpop .bp-kind { color:#5b534a; }
+#boxpop .bp-new { color:#1f8a3a; }
+#boxpop .bp-dup { color:#8a5200; }
+#boxpop .bp-btns button { border-radius:0; font-family:'Arial Narrow','Roboto Condensed',Arial,sans-serif; font-size:17px; text-transform:uppercase; }
+#boxpop .bp-nx { background:#111; color:#fff; }
+#home .hm-account .coin-badge { color:#15110e; font-weight:900; }
+#home .hm-account .coin-badge b { color:#a85f00; }
