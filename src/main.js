@@ -59,7 +59,11 @@ if (track.slideTest) {
   document.body.appendChild(tag);
 }
 audio.setDirt(!!track.slide);
-if (track.slide) document.querySelector('.tc-drift')?.classList.add('hidden'); // slide days steer-to-drift: no separate drift button
+if (track.slide) {
+  // slide days steer-to-drift: no separate drift button and no Space handbrake
+  document.querySelector('.tc-drift')?.classList.add('hidden');
+  for (const id of ['hint-space', 'tip-drift', 'k-space']) document.getElementById(id)?.classList.add('hidden');
+}
 const driftScore = track.slide ? makeDriftScore(document.body) : null;
 let sim = new Sim(track, track.laps);
 let ghost = null;
@@ -799,6 +803,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyG' && state !== 'replay') {
     toggleGhost();
+    return;
+  }
+  if (e.code === 'Space' && track.slide) {
+    e.preventDefault(); // slide days are WASD only: the car slides by itself when you steer hard, no handbrake
     return;
   }
   if (KEYS[e.code]) {
