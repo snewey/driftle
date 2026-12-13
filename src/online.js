@@ -190,13 +190,24 @@ export class OnlineBackend {
   }
 
   async submitRun({ day, timeMs, laps, ghost, inputs, boosts }) {
+    // The server replays the run first (edge function `verify-run`) and hands back the time, laps and ghost it worked out itself;
+    // those are what get posted. If the check can't be reached the original values are sent and the database decides
+    // (it refuses unverified runs once that switch is on).
+    let run = { timeMs, laps, ghost, boosts };
+    try {
+      const { data: v, error: verr } = await supabase.functions.invoke('verify-run', { body: { day, timeMs, inputs: inputs || '' } });
+      if (!verr && v && v.ghost) run = { timeMs: v.timeMs, laps: v.laps, ghost: v.ghost, boosts: v.boosts };
+      else if (verr) console.warn('Run check failed', verr.message || verr);
+    } catch (err) {
+      console.warn('Run check unavailable', err);
+    }
     const { data, error } = await supabase.rpc('submit_run', {
       p_day: day,
-      p_time_ms: timeMs,
-      p_laps: laps.map((l) => Math.round(l)),
-      p_ghost: ghost,
+      p_time_ms: run.timeMs,
+      p_laps: run.laps.map((l) => Math.round(l)),
+      p_ghost: run.ghost,
       p_inputs: inputs || '',
-      p_boosts: boosts || 0,
+      p_boosts: run.boosts || 0,
     });
     if (error) throw error;
     return { rank: data.rank, isPB: data.improved, runId: this.user.id, coins: data.coins, wallet: data.wallet };
