@@ -75,12 +75,12 @@ export class LocalBackend {
       .map((r) => ({ runId: r.id, name: r.name, timeMs: r.timeMs, hasGhost: !!r.hasGhost, isYou: true }));
   }
 
-  async submitRun({ day, name, timeMs, ghost, inputs }) {
+  async submitRun({ day, name, timeMs, ghost, inputs, laps, boosts }) {
     const d = read('day:' + day, { runs: [], pb: null });
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const isPB = !d.pb || timeMs < d.pb.timeMs;
     if (isPB) {
-      d.pb = { timeMs, ghost, inputs, runId: id };
+      d.pb = { timeMs, ghost, inputs, runId: id, laps: laps || [], boosts: boosts || 0 };
       d.runs.forEach((r) => {
         r.hasGhost = false;
       });
@@ -96,5 +96,20 @@ export class LocalBackend {
   async getGhost(day, runId) {
     const d = read('day:' + day, null);
     return d && d.pb && d.pb.runId === runId ? d.pb : null;
+  }
+
+  /** The best time set on this device that has not yet been posted for this account (a run done before signing in). */
+  async pendingUpload(day, userId) {
+    const d = read('day:' + day, null);
+    if (!d || !d.pb || !d.pb.ghost || !Array.isArray(d.pb.laps) || !d.pb.laps.length) return null;
+    const done = d.uploaded && d.uploaded[userId];
+    return done !== undefined && done <= d.pb.timeMs ? null : d.pb;
+  }
+
+  markUploaded(day, userId, timeMs) {
+    const d = read('day:' + day, null);
+    if (!d) return;
+    d.uploaded = { ...(d.uploaded || {}), [userId]: timeMs };
+    write('day:' + day, d);
   }
 }

@@ -622,7 +622,7 @@ async function onFinish() {
       // test physics (?slide=1 or ?slide=0 in the address): never saved, so it can't land on the real leaderboard
     } else if (isArchive) res = await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData });
     else res = await backend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData, boosts: boostCount });
-    if (!track.slideTest && !isArchive && backend.kind === 'online') await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData });
+    if (!track.slideTest && !isArchive && backend.kind === 'online') await localBackend.submitRun({ day: dayKey, name: getSavedName(), timeMs, laps, ghost: ghostData, inputs: inputsData, boosts: boostCount });
   } catch (err) {
     console.error('Could not save run', err);
   }
@@ -1149,6 +1149,31 @@ $('rp-speed').addEventListener('click', (e) => {
 });
 
 // ---- accounts ------------------------------------------------------------
+// A time set before signing in is kept on this device. Once the player signs in, post today's best so it lands on the board
+// and today's daily reward can be claimed straight away.
+let postingOld = false;
+async function postRunFromBeforeSignIn(uid) {
+  if (!onlineAvailable || postingOld || track.slideTest) return;
+  postingOld = true;
+  try {
+    const run = await localBackend.pendingUpload(todayKey, uid);
+    if (!run) return;
+    const res = await new OnlineBackend(account.user, account.name).submitRun({
+      day: todayKey, timeMs: run.timeMs, laps: run.laps, ghost: run.ghost, inputs: run.inputs || '', boosts: run.boosts || 0,
+    });
+    localBackend.markUploaded(todayKey, uid, run.timeMs);
+    if (lastResult && lastResult.timeMs === run.timeMs) lastResult.rank = res.rank;
+    setBanner(`YOUR TIME ${fmt(run.timeMs)} IS ON THE LEADERBOARD${res.rank ? ' (#' + res.rank + ')' : ''}`, 5000);
+    if (res.wallet != null) setCoinBadge(res.wallet);
+    await refreshMenuData();
+    await refreshDaily();
+    renderDaily();
+  } catch (err) {
+    console.error('Could not post your earlier time', err);
+  } finally {
+    postingOld = false;
+  }
+}
 let authMode = 'in';
 function setAccount(user, name) {
   account = user ? { user, name, guest: !!user.is_anonymous } : null;
@@ -1192,7 +1217,10 @@ function setAccount(user, name) {
   carOwner = 'me';
   renderer.setCar(myLoadout, null);
   setCoinBadge(null);
-  if (account && !account.guest) loadMyGarage(user.id);
+  if (account && !account.guest) {
+    loadMyGarage(user.id);
+    postRunFromBeforeSignIn(user.id);
+  }
   refreshDaily();
   updateLocks();
   refreshMenuData();
