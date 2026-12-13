@@ -11,7 +11,7 @@ export const SPACING = 20;
 // Auto-slide handling (see SLIDE in sim.js). IMPORTANT: days before this keep the old handling so past
 // leaderboards, ghosts and replays are unchanged. ?slide=1 / ?slide=0 in the address forces it on / off for
 // testing; a forced run is never submitted (main.js), so test laps can't land on the real leaderboard.
-export const SLIDE_CUTOVER = '2026-12-09';
+export const SLIDE_CUTOVER = '2026-12-13';
 export function slideFor(dayKey) {
   // mode: false (old handling), 'slide' (kinematic auto-slide) or 'rally' (tyre-model rally handling)
   let force = null;
