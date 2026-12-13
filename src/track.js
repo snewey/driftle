@@ -21,7 +21,7 @@ export function slideFor(dayKey) {
     force = norm(q);
     if (force === null && typeof window !== 'undefined') force = norm(window.__SLIDE_FORCE); // set by the in-Claude test page
   } catch (_) { /* no address bar (tests, node) */ }
-  const def = dayKey >= SLIDE_CUTOVER ? 'tyre' : false;
+  const def = dayKey >= SLIDE_CUTOVER ? 'rally' : false;
   return { on: force === null ? def : force, forced: force !== null && force !== def };
 }
 export const SLIDE_MIN_SIZE = 2.6; // slide days: always a big one-lap map
