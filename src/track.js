@@ -24,6 +24,8 @@ export function slideFor(dayKey) {
   const def = dayKey >= SLIDE_CUTOVER ? 'rally' : false;
   return { on: force === null ? def : force, forced: force !== null && force !== def };
 }
+export const STABLE_START_FROM = '2026-12-14'; // see buildTrack: engine-independent start line
+const LEGACY_STABLE_DAY = '2026-12-13';
 export const SLIDE_MIN_SIZE = 2.6; // slide days: always a big one-lap map
 const WIG = 0.7; // strength of the extra wiggles on twisty days
 const MIN_RADIUS = 165; // tightest corner allowed (px): tight enough to reward drifting, wide enough to stay driveable
@@ -421,15 +423,31 @@ function buildTrack(dayKey, cfg = null, roadWidth = TRACK_WIDTH, twisty = false,
   }
   for (let i = 0; i < n; i++) turn[i] = Math.abs(wrapAngle(tang[i] - tang[(i - 1 + n) % n]));
   const W = 22;
+  const windowSum = (s0) => {
+    let sum = 0;
+    for (let k = 0; k < W; k++) sum += turn[(s0 + k) % n];
+    return sum;
+  };
+  // Start/finish line: the straightest stretch. On a long straight the sums are all ~0, so which start comes out lowest
+  // used to depend on the JavaScript engine's last-bit rounding (the server, which re-plays runs to check them, could end up
+  // with a start line a few points away from the browsers'). So:
+  //  - from STABLE_START_FROM: sums are rounded to 1e-9 and the LAST tied start wins (the same on every engine)
+  //  - 2026-12-13 (already driven before this fix): the old pick, then walk to the end of its tied run (matches what browsers drove)
+  //  - earlier days: the original rule, untouched
+  const stable = dayKey >= STABLE_START_FROM;
   let bestStart = 0;
   let bestSum = Infinity;
   for (let s = 0; s < n; s++) {
-    let sum = 0;
-    for (let k = 0; k < W; k++) sum += turn[(s + k) % n];
-    if (sum < bestSum) {
+    let sum = windowSum(s);
+    if (stable) sum = Math.round(sum * 1e9);
+    if (stable ? sum <= bestSum : sum < bestSum) {
       bestSum = sum;
       bestStart = s;
     }
+  }
+  if (dayKey === LEGACY_STABLE_DAY) {
+    let guard = 0;
+    while (guard++ < n && windowSum((bestStart + 1) % n) <= bestSum + 1e-9) bestStart = (bestStart + 1) % n;
   }
   const shift = (bestStart + (W >> 1)) % n;
   xs = xs.slice(shift).concat(xs.slice(0, shift));
