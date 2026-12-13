@@ -136,3 +136,11 @@ test('database: daily reward needs a race first, guests cannot post, and non-sig
   assert.ok(sql.includes('daily_bests_no_guests'));
   assert.ok(/get_leaderboard[\s\S]*not coalesce\(au\.is_anonymous, false\)/.test(sql));
 });
+
+test('0013 fresh start is guarded so it only runs once', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sql = readFileSync(new URL('../supabase/migrations/0013_fresh_start.sql', import.meta.url), 'utf8');
+  assert.match(sql, /app_resets/);
+  assert.match(sql, /if not exists \(select 1 from public\.app_resets/);
+  assert.doesNotMatch(sql, /delete from public\.(daily_bests|daily_runs|profiles)/);
+});
