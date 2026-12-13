@@ -1067,6 +1067,7 @@ function updateReplay(real) {
   $('hud-time').textContent = fmt(rp.t * 1000);
   $('hud-lap').textContent = `LAP ${Math.min(track.laps, Math.floor(Math.max(0, rp.prog) / track.n) + 1)}/${track.laps}`;
   $('hud-speed').textContent = String(Math.round(speed * 0.3));
+  if (driftScore) driftScore.update(c, rp.t, false); // keeps the gear read-out moving in replays
   $('hud-delta').textContent = '';
   $('boost-fill').style.width = '0%';
   audio.update(real, {
