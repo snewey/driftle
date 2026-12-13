@@ -297,7 +297,23 @@ function refreshStreak() {
   el.classList.toggle('hidden', n === 0 || isArchive);
 }
 
+const NEWS_ID = 'news-2026-12';
+function newsSeen() { try { return localStorage.getItem('driftle:' + NEWS_ID) === '1'; } catch { return false; } }
+function closeNews() {
+  show('news', false);
+  $('news-dot').classList.add('hidden');
+  try { localStorage.setItem('driftle:' + NEWS_ID, '1'); } catch {}
+}
+$('home-news').addEventListener('click', () => show('news', true));
+$('news-close').addEventListener('click', closeNews);
+$('news-ok').addEventListener('click', closeNews);
+let newsShown = false;
 function showHome() {
+  if (!newsShown) {
+    newsShown = true;
+    if (!newsSeen()) show('news', true);
+  }
+  $('news-dot').classList.toggle('hidden', newsSeen());
   show('menu', false);
   show('daily', false);
   show('archive', false);

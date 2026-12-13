@@ -1,5 +1,5 @@
 -- One-time fresh start for the Drift Box update. Runs once (guarded by app_resets).
--- Wipes: owned items, saved cars, coins, daily reward streaks.
+-- Wipes: owned items, saved cars, daily reward streaks. Coins reset to a 500 welcome gift.
 -- Keeps: accounts, driver names, leaderboard times and run history.
 create table if not exists public.app_resets (
   id text primary key,
@@ -13,7 +13,7 @@ begin
     delete from public.unlocks;
     delete from public.loadouts;
     delete from public.daily_login;
-    update public.wallets set coins = 0, earned_total = 0;
+    update public.wallets set coins = 500, earned_total = 0; -- 500 welcome coins for existing players
     insert into public.app_resets (id) values ('fresh-start-2026-12');
   end if;
 end $$;
