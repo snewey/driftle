@@ -552,3 +552,11 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 .hm-news { position:relative; align-self:center; margin-top:6px; background:none; border:0; color:inherit; font:inherit; font-size:12px; font-weight:800; letter-spacing:.1em; text-decoration:underline; cursor:pointer; opacity:.85; }
 .hm-news .hd-dot { position:static; display:inline-block; margin-left:4px; }
 #news .chip-inline { color:#15110e; border-color:#15110e; background:transparent; }
+
+/* Home and track screens: no visible scrollbar (they still scroll on very small screens), and tighter spacing on short windows so everything fits. */
+#home.panel, #menu.panel { scrollbar-width:none; -ms-overflow-style:none; }
+#home.panel::-webkit-scrollbar, #menu.panel::-webkit-scrollbar { display:none; width:0; height:0; }
+@media (max-height:820px) { #home .hm-col { zoom:.9; } }
+@media (max-height:740px) { #home .hm-col { zoom:.8; } }
+@media (max-height:660px) { #home .hm-col { zoom:.7; } }
+@media (max-height:580px) { #home .hm-col { zoom:.6; } }
