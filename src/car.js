@@ -51,7 +51,8 @@ const FW = 9;
 const FH = 6;
 // The flag is stamped on the door panel (below the window line, between the wheel arches), a bit bigger than the grid cells so it reads from the garage and the chase cam.
 const FLAG_S = 1.4;
-const FLAG_X = 26 - (FW * FLAG_S) / 2;
+// centred on the middle of the side drawing (28 of 56 cells): the drawing is mirrored on the far side, so any other x puts the flag in a different place on each side of the car
+const FLAG_X = 28 - (FW * FLAG_S) / 2;
 const FLAG_Y = 10.8;
 const stripesV = (...c) => c.map((col, i) => [(i * 9) / c.length, 0, 9 / c.length, 6, col]);
 const stripesH = (...c) => c.map((col, i) => [0, (i * 6) / c.length, 9, 6 / c.length, col]);
@@ -824,7 +825,8 @@ export function buildCar(loadoutIn, { ghost = false, decals = null } = {}) {
     k.box(darkMat, 1.2, 1.6, 20, fx - 0.4, 5.6, 0, 0.5);
     k.box(darkMat, 1.0, 1.4, 22, -fx + 0.2, 5.4, 0, 0.5); // rear diffuser
     // door shut lines
-    if (cab) for (const dx of [-cab.w * 0.12, cab.w * 0.3]) for (const sd of [-1, 1]) k.box(darkMat, 0.35, 6.4, 0.25, cab.x + dx, 10, sd * (hw + 0.08));
+    // (left off when a flag is on the door, so no seam line runs through the flag)
+    if (cab && !flagOn) for (const dx of [-cab.w * 0.12, cab.w * 0.3]) for (const sd of [-1, 1]) k.box(darkMat, 0.35, 6.4, 0.25, cab.x + dx, 10, sd * (hw + 0.08));
     // wing mirrors
     if (cab) for (const sd of [-1, 1]) k.paint(2.6, 1.8, 3.4, cab.x + cab.w / 2 - 1.5, cab.y - cab.h * 0.45, sd * (cab.d / 2 + 2.6));
     // wheel arches: dark opening with a painted lip
