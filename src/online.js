@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 const URL = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
+const PAGE_SIZE = 25;
 export const onlineAvailable = !!(URL && KEY);
 export const supabase = onlineAvailable
   ? createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } })
@@ -164,10 +165,12 @@ export class OnlineBackend {
     return data ? { timeMs: data.time_ms, ghost: data.ghost, inputs: data.inputs, runId: this.user.id } : null;
   }
 
-  async getLeaderboard(day) {
-    const { data, error } = await supabase.rpc('get_leaderboard', { p_day: day, p_limit: 25 });
+  /** One page of the board, 25 drivers a page. `rows.hasMore` says whether a next page exists. */
+  async getLeaderboard(day, page = 0) {
+    const { data, error } = await supabase.rpc('get_leaderboard', { p_day: day, p_limit: PAGE_SIZE + 1, p_offset: page * PAGE_SIZE });
     if (error) throw error;
-    const rows = (data || []).map((r) => ({
+    const hasMore = (data || []).length > PAGE_SIZE;
+    const rows = (data || []).slice(0, PAGE_SIZE).map((r) => ({
       runId: r.user_id,
       name: r.name,
       timeMs: r.time_ms,
@@ -176,12 +179,14 @@ export class OnlineBackend {
       loadout: r.car ? { car: r.car, paint: r.paint, flame: r.flame, exhaust: r.exhaust, spoiler: r.spoiler, wheels: r.wheels, glow: r.glow, smoke: r.smoke, flag: r.flag } : null,
       isYou: !!this.user && r.user_id === this.user.id,
     }));
+    rows.hasMore = hasMore;
+    rows.page = page;
     if (this.user) {
       const { data: st } = await supabase.rpc('my_standing', { p_day: day });
       if (st) {
         rows.standing = { rank: Number(st.rank), timeMs: st.time_ms, total: Number(st.total) };
-        // outside the top 25: add your own row at the bottom so you can always see where you are
-        if (!rows.some((r) => r.isYou)) {
+        // outside the page you are looking at: first page only, add your own row at the bottom so you can always see where you are
+        if (page === 0 && !rows.some((r) => r.isYou)) {
           rows.push({ runId: this.user.id, name: this.name, timeMs: st.time_ms, rank: Number(st.rank), hasGhost: true, loadout: null, isYou: true, far: true });
         }
       }

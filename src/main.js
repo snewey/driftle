@@ -227,6 +227,9 @@ function setCoinBadge(n) {
   b.classList.remove('hidden');
 }
 let cacheBoard = []; // leaderboard entry the player clicked
+let lbPage = 0; // which 25 of the board is showing (0 = top 25)
+let lbLead = 0; // the fastest time of the day, so later pages still show the gap to first
+let homeTop = []; // top three for the home screen, always from page 1
 
 function loadGhostPref() {
   try {
@@ -347,7 +350,12 @@ async function refreshMenuData() {
   }
   try {
     const r = reader();
-    board = await r.getLeaderboard(dayKey);
+    board = await r.getLeaderboard(dayKey, lbPage);
+    if (lbPage > 0 && !board.length) {
+      // the board shrank since the last look: go back to the first page
+      lbPage = 0;
+      board = await r.getLeaderboard(dayKey, 0);
+    }
     boardKind = r.kind;
   } catch (err) {
     console.error('Could not load the worldwide board, using offline data', err);
@@ -365,7 +373,7 @@ async function refreshMenuData() {
     }
   }
 
-  if (opponent && !board.some((r) => r.runId === opponent.runId)) opponent = null;
+  if (lbPage === 0 && opponent && !board.some((r) => r.runId === opponent.runId)) opponent = null;
   cacheBoard = board;
   renderGhostRow();
 
@@ -383,7 +391,11 @@ async function refreshMenuData() {
       ? (account ? 'One best time per driver. Click a name to watch or race them.' : 'One best time per driver. Click a name to watch or race them. Sign in to post your own time.') +
         (board.standing ? ` You are #${board.standing.rank} of ${board.standing.total} today.` : '')
       : 'Offline leaderboard (this browser only).';
-  const lead = board.length ? board[0].timeMs : 0;
+  if (lbPage === 0) {
+    lbLead = board.length ? board[0].timeMs : 0;
+    homeTop = board.slice(0, 3);
+  }
+  const lead = lbLead;
   board.forEach((r, idx) => {
     const li = document.createElement('li');
     const rank = boardKind === 'online' ? r.rank : idx + 1;
@@ -416,7 +428,7 @@ async function refreshMenuData() {
     time.textContent = fmt(r.timeMs);
     const gap = document.createElement('span');
     gap.className = 'gap';
-    gap.textContent = idx === 0 || r.timeMs === lead ? '' : `+${((r.timeMs - lead) / 1000).toFixed(3)}`;
+    gap.textContent = r.timeMs === lead ? '' : `+${((r.timeMs - lead) / 1000).toFixed(3)}`;
 
     const pic = document.createElement('img');
     pic.className = 'carpic';
@@ -429,6 +441,7 @@ async function refreshMenuData() {
     li.append(rk, pic, who, time, gap);
     list.appendChild(li);
   });
+  updatePager(board);
 
   // home screen: the top three, as a short clean list
   const hl = $('home-lb');
@@ -439,7 +452,7 @@ async function refreshMenuData() {
     li.textContent = isArchive ? 'Nobody posted a time on this day.' : 'No runs yet today. Be the first.';
     hl.appendChild(li);
   }
-  board.slice(0, 3).forEach((r, idx) => {
+  homeTop.forEach((r, idx) => {
     const li = document.createElement('li');
     if (r.isYou && boardKind === 'online') li.className = 'you';
     li.innerHTML = '<span class="rk"></span><span class="who"></span><b class="tm"></b>';
@@ -487,6 +500,28 @@ function toggleGhost() {
   renderGhostRow();
   if (state === 'countdown' || state === 'racing') setBanner(ghostOn ? 'GHOST ON' : 'GHOST OFF', 900);
 }
+
+/** Previous / next buttons under the leaderboard (25 drivers a page). */
+function updatePager(board) {
+  const online = boardKind === 'online';
+  const hasNext = online && !!board.hasMore;
+  const show = online && (lbPage > 0 || hasNext);
+  $('lb-pager').classList.toggle('hidden', !show);
+  $('lb-page').textContent = `RANKS ${lbPage * 25 + 1}-${lbPage * 25 + Math.max(board.filter((x) => !x.far).length, 1)}`;
+  $('lb-prev').disabled = lbPage === 0;
+  $('lb-next').disabled = !hasNext;
+}
+async function goBoardPage(d) {
+  const next = Math.max(0, lbPage + d);
+  if (next === lbPage) return;
+  lbPage = next;
+  $('lb-prev').disabled = $('lb-next').disabled = true;
+  selected = null;
+  $('lb-actions').classList.add('hidden');
+  await refreshMenuData();
+}
+$('lb-prev').addEventListener('click', () => goBoardPage(-1));
+$('lb-next').addEventListener('click', () => goBoardPage(1));
 
 function selectEntry(r) {
   selected = r;

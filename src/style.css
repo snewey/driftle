@@ -178,6 +178,8 @@ kbd { background: #1a2231; border: 1px solid var(--line); border-bottom-width: 2
 #ghost-row.flash { border-color:var(--accent2); }
 #ghost-row.off #ghost-text { opacity:.55; }
 .ghost-btns { display:flex; gap:6px; flex-wrap:wrap; }
+#lb-pager { margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#lb-pager .chip-inline:disabled { opacity:.35; cursor:default; }
 #lb-actions { margin-top:8px; padding:8px 10px; border:1px solid var(--accent2); border-radius:8px; display:flex; flex-direction:column; gap:8px; }
 #lb-actions-name { font-size:13px; }
 
